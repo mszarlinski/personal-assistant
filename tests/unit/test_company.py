@@ -1,0 +1,188 @@
+import os
+from pathlib import Path
+
+import pytest
+import yaml
+
+from kb.company import Company
+from kb.paths import ConfigError
+
+USERS = {
+    "ana": {"email": "ana@example.com", "groups": ["everyone", "finance"]},
+    "bruno": {"email": "bruno@example.com", "groups": ["everyone"]},
+}
+
+
+def parse(tmp_path, users=None, files=None, access=None, **top):
+    """Parse a company file; `files` replaces the connection list."""
+    (tmp_path / "root").mkdir(exist_ok=True)
+    if files is None:
+        files = [{"name": "docs", "root": "root", "access": access or {".": ["everyone"]}}]
+    doc = {"users": USERS if users is None else users, "connections": {"files": files}} | top
+    return Company.parse(yaml.safe_dump(doc), tmp_path)
+
+
+def rejects(tmp_path, match, **kw):
+    with pytest.raises(ConfigError, match=match):
+        parse(tmp_path, **kw)
+
+
+@pytest.fixture
+def sample(tmp_path):
+    return parse(tmp_path, access={".": ["everyone"], "finance": ["finance"]})
+
+
+def test_most_specific_folder_wins(sample):
+    c = sample.connections[0]
+    assert c.access_for(f"{c.root}/a.md") == ["group:everyone"]
+    assert c.access_for(f"{c.root}/Finance/deep/b.md") == ["group:finance"]
+    assert c.access_for(f"{c.root}/finance-tips/b.md") == ["group:everyone"]
+
+
+def test_unmapped_folder_is_visible_to_nobody(tmp_path):
+    c = parse(tmp_path, access={"finance": ["finance"]}).connections[0]
+    assert c.access_for(f"{c.root}/a.md") == []
+
+
+def test_paths_outside_the_root_or_ambiguous_get_nothing(sample):
+    c = sample.connections[0]
+    assert c.access_for(f"{c.root}-other/a.md") == []
+    assert c.access_for("/elsewhere/a.md") == []
+    assert c.access_for("a.md") == []
+    assert c.access_for(f"{c.root}/finance/../a.md") == []
+
+
+def test_principals_are_sorted(tmp_path):
+    c = parse(tmp_path, access={".": ["finance", "everyone"]}).connections[0]
+    assert c.access_for(f"{c.root}/a.md") == ["group:everyone", "group:finance"]
+
+
+def test_root_is_resolved_through_symlinks(tmp_path):
+    (tmp_path / "real").mkdir()
+    os.symlink(tmp_path / "real", tmp_path / "link")
+    files = [{"name": "docs", "root": "link", "access": {".": ["everyone"]}}]
+    c = parse(tmp_path, files=files).connections[0]
+    assert c.root == os.path.realpath(tmp_path / "real")
+
+
+def test_json_round_trip(sample):
+    again = Company.from_json(sample.to_json())
+    assert again == sample
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda b: b.update(extra=1), "extra"),
+        (lambda b: b["connections"]["files"][0].update(extra=1), "extra"),
+        (lambda b: b["users"]["ana"].update(email=""), "ana"),
+        (lambda b: b["connections"]["files"][0].update(root="relative"), "docs"),
+        (lambda b: b["connections"]["files"][0].update(root="/a/../b"), "docs"),
+        (lambda b: b["connections"]["files"][0]["access"].update({"../x": ["everyone"]}), "../x"),
+        (lambda b: b["connections"]["files"][0]["access"].update({"x": ["nobody"]}), "nobody"),
+        (lambda b: b.update(users=[]), "users"),
+        (lambda b: b["connections"].update(files={}), "files"),
+    ],
+)
+def test_from_json_rejects_malformed_bodies(sample, mutate, match):
+    body = sample.to_json()
+    mutate(body)
+    with pytest.raises(ConfigError, match=match):
+        Company.from_json(body)
+
+
+def test_from_json_rejects_a_non_mapping():
+    with pytest.raises(ConfigError):
+        Company.from_json("nope")
+
+
+def test_from_json_does_not_touch_the_filesystem(sample, monkeypatch):
+    body = sample.to_json()
+    body["connections"]["files"][0]["root"] = "/does/not/exist"
+    monkeypatch.setattr(os.path, "realpath", None)
+    monkeypatch.setattr(os.path, "isdir", None)
+    assert Company.from_json(body).connections[0].root == "/does/not/exist"
+
+
+@pytest.mark.parametrize(
+    ("kw", "match"),
+    [
+        ({"extra": 1}, "extra"),
+        ({"users": {"Ana": USERS["ana"]}}, "Ana"),
+        ({"users": {"ana": {"email": "a@x.org", "groups": ["Fin"]}}}, "Fin"),
+        ({"users": {"ana": {"email": "  ", "groups": []}}}, "ana"),
+        ({"users": {"ana": {"email": "a@x.org"}}}, "groups"),
+        ({"users": {"ana": {"email": "a@x.org", "groups": [], "x": 1}}}, "ana"),
+        (
+            {
+                "users": {
+                    "a": {"email": "A@X.org", "groups": []},
+                    "b": {"email": "a@x.ORG", "groups": []},
+                }
+            },
+            "share an email",
+        ),
+        ({"access": {"/etc": ["everyone"]}}, "outside"),
+        ({"access": {"..": ["everyone"]}}, "outside"),
+        ({"access": {"../x": ["everyone"]}}, "outside"),
+        ({"access": {"a/..": ["nobody"]}}, "nobody"),
+        ({"access": {"a": ["everyone"], "A/": ["everyone"]}}, "twice"),
+        ({"access": {"a": "everyone"}}, "must be a list"),
+        ({"access": {"x": ["ghosts"]}}, "ghosts"),
+        ({"files": [{"name": "Docs", "root": "root", "access": {}}]}, "Docs"),
+        ({"files": [{"name": "d", "root": "missing", "access": {}}]}, "missing"),
+        ({"files": [{"name": "d", "root": "root"}]}, "access"),
+        ({"files": [{"name": "d", "root": "root", "access": {}, "x": 1}]}, "x"),
+    ],
+)
+def test_rejects(tmp_path, kw, match):
+    rejects(tmp_path, match, **kw)
+
+
+def test_rejects_non_mapping_and_bad_yaml(tmp_path):
+    for text in ["", "[]", "users: [", "users: {}\nusers: {}"]:
+        with pytest.raises(ConfigError):
+            Company.parse(text, tmp_path)
+
+
+def test_rejects_duplicate_connection_names(tmp_path):
+    (tmp_path / "other").mkdir()
+    files = [
+        {"name": "d", "root": "root", "access": {}},
+        {"name": "d", "root": "other", "access": {}},
+    ]
+    rejects(tmp_path, "'d'", files=files)
+
+
+def test_rejects_overlapping_roots(tmp_path):
+    (tmp_path / "root" / "inner").mkdir(parents=True)
+    os.symlink(tmp_path / "root", tmp_path / "alias")
+    for other in ("root/inner", "root", "alias"):
+        files = [
+            {"name": "a", "root": "root", "access": {}},
+            {"name": "b", "root": other, "access": {}},
+        ]
+        rejects(tmp_path, "overlap", files=files)
+
+
+def test_sibling_roots_with_a_shared_prefix_do_not_overlap(tmp_path):
+    (tmp_path / "rootx").mkdir()
+    files = [
+        {"name": "a", "root": "root", "access": {}},
+        {"name": "b", "root": "rootx", "access": {}},
+    ]
+    assert len(parse(tmp_path, files=files).connections) == 2
+
+
+def test_rejects_access_folder_that_is_the_same_after_casing(tmp_path):
+    rejects(tmp_path, "twice", access={"Fin": ["everyone"], "fin": ["everyone"]})
+
+
+def test_example_file_parses(tmp_path):
+    example = Path(__file__).resolve().parents[2] / "config" / "company.yaml.example"
+    (tmp_path / "config").mkdir()
+    (tmp_path / "sample").mkdir()
+    company = Company.parse(example.read_text(), tmp_path / "config")
+    assert sorted(company.users) == ["ana", "bruno"]
+    assert company.connections[0].root == os.path.realpath(tmp_path / "sample")
+    assert company.connections[0].access == {".": ["everyone"], "finance": ["finance"]}

@@ -1,0 +1,12 @@
+# Users, groups and which groups may see which folders. A file in a folder that is not
+# listed is visible to nobody. Group names and user names use a-z, 0-9, _ and -.
+users:
+  ana:   {email: ana@example.com,   groups: [everyone, finance]}
+  bruno: {email: bruno@example.com, groups: [everyone]}
+connections:
+  files:
+    - name: sample
+      root: ../sample            # relative to this file
+      access:                    # folders relative to root; most specific wins
+        .: [everyone]
+        finance: [finance]
