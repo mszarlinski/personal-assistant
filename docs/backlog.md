@@ -26,10 +26,13 @@ A web page for choosing what is indexed, seeing what the workers are doing, and 
 
 What the example command needs behind the chat interface. It is a separate feature because chat, as designed, answers from the few best-matching passages, while a summary of all invoices must read every one.
 
+**Decided:** the invoices are mostly digital PDFs, so the first version reads PDF text (step 2) and doesn't need text recognition for scans, which stays a non-goal.
+
 **To settle in the design**
 
 - Finding every matching file the user may see, and saying which ones were left out and why.
 - Pulling out fields such as date, amount and supplier, and adding them up in code, not with the language model, with a link to the source of each figure.
-- Reading PDF invoices (step 2), and scanned ones, which need text recognition. That is currently a non-goal.
+- Reading tables and amounts reliably from PDF text, where columns often run together.
+- Reporting files with no readable text as left out, so that a total is never silently incomplete.
 - Running as a background job with progress, because a local model needs a while for many files.
 - Which commands exist. Read-only ones such as "summarise" fit the current design; anything that changes files does not.
