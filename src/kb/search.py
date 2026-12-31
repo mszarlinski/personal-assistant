@@ -17,15 +17,11 @@ PAGE_SIZE = 50
 MAX_PAGES = 10
 SNIPPET = 240
 
-# Words as the index's standard tokenizer sees them: "don't", "example.com" and "3.5" are one word.
-_WORD = re.compile(
-    r"[\w\u0300-\u036f]+"
-    r"(?:(?:(?<=\d)[.,;'’](?=\d)|(?<=[^\W\d])[.:'’](?=[^\W\d]))[\w\u0300-\u036f]+)*"
-)
+_WORD = re.compile(r"[\w\u0300-\u036f]+")  # the range holds accents stored as separate characters
 # Letters that the index's asciifolding filter replaces but Unicode doesn't decompose.
 _LETTERS = {
     "ł": "l", "đ": "d", "ð": "d", "ø": "o", "ħ": "h", "ŧ": "t", "ı": "i", "ŋ": "n",
-    "æ": "ae", "œ": "oe", "ß": "ss", "þ": "th", "’": "'",
+    "æ": "ae", "œ": "oe", "ß": "ss", "þ": "th",
 }  # fmt: skip
 
 
@@ -121,6 +117,8 @@ def _candidates(
     os_client: OpenSearch, index: str, query: str, principals: list[str], page: int
 ) -> list[tuple[str, int]]:
     """One page of (document ID, ordinal of its best chunk), best match first."""
+    # The score uses word counts from the whole index, so the order of results can hint that hidden
+    # documents use a word. This is an accepted limit, described in the design.
     body = {
         "query": {
             "bool": {
@@ -181,6 +179,8 @@ def _fold(word: str) -> str:
     """Drop case and accents as the index's analyzer does: 'Łódź' becomes 'lodz'."""
     folded = ""
     for char in word:
+        if "\u0300" <= char <= "\u036f":
+            continue
         plain = _LETTERS.get(char.lower())
         if plain is None:
             decomposed = unicodedata.normalize("NFKD", char)

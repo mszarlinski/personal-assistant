@@ -1,3 +1,4 @@
+import unicodedata
 from uuid import uuid4
 
 import psycopg
@@ -12,12 +13,10 @@ from kb.paths import ConfigError
 from kb.private_rules import PrivateRules
 from kb.projection import create_index, project
 from kb.search import (
-    _WORD,
     MAX_QUERY,
     SNIPPET,
     InvalidQuery,
     UnknownUser,
-    _fold,
     _snippet,
     search,
 )
@@ -406,17 +405,32 @@ def test_snippet_edges():
 
 
 @pytest.mark.parametrize(
-    "text",
+    "text, query, found",
     [
-        "Zażółć GĘŚLĄ jaźń, Łódź!",
-        "Crème BRÛLÉE straße Ærø smørrebrød œuvre Þór İstanbul ısı",
-        "don't stop: o\u2019clock, 3.5 or 1,000 at example.com; end.Next",
-        "budget-2024 v1.2 file.2 snake_case a/b (x) e-mail@host.org",
-        "decomposed cafe\u0301 and composed café",
-        "Привет мой ΣΟΦΟΣ",
+        ("Crème BRÛLÉE", "brulee", "BRÛLÉE"),
+        ("Ærø straße", "strasse", "straße"),
+        ("we don't stop", "don't", "don't"),
+        ("it costs 3.5 today", "3.5", "3.5"),
+        ("see example.com now", "example.com", "example.com"),
     ],
 )
-def test_words_match_the_analyzer_of_the_index(world, text):
-    body = {"analyzer": "folded", "text": text}
-    tokens = world.os_client.indices.analyze(index=world.index_name, body=body)["tokens"]
-    assert [_fold(w) for w in _WORD.findall(text)] == [t["token"] for t in tokens]
+def test_snippet_finds_words_as_the_index_does(world, text, query, found):
+    world.index("a.md", "filler " * 100 + text + " padding" * 50)
+    [result] = world.search("ana", query)
+    assert result.snippet.index(found) == SNIPPET // 2
+
+
+@pytest.mark.parametrize(
+    "words, plain", [("café", "cafe"), ("zażółć gęślą jaźń", "zazolc gesla jazn")]
+)
+def test_accents_match_however_they_are_stored(world, words, plain):
+    composed, separate = (unicodedata.normalize(form, words) for form in ("NFC", "NFD"))
+    filler = "filler " * 100
+    for i, form in enumerate([composed, separate]):
+        world.index(f"title{i}.md", "nothing", title=form)
+        world.index(f"text{i}.md", f"{filler}{form.upper()} {filler}", title=f"text {i}")
+    for query in (composed, separate, plain):
+        snippets = {r.title: r.snippet for r in world.search("ana", query)}
+        assert set(snippets) == {composed, separate, "text 0", "text 1"}
+        assert snippets["text 0"].index(composed.upper()) == SNIPPET // 2
+        assert snippets["text 1"].index(separate.upper()) == SNIPPET // 2

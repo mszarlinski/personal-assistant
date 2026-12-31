@@ -21,13 +21,22 @@ INDEX_BODY = {
         "number_of_shards": 1,
         "number_of_replicas": 0,
         "analysis": {
+            # Accents can be stored as separate characters, as in many macOS file names.
+            "char_filter": {
+                "accents": {
+                    "type": "pattern_replace",
+                    "pattern": "[\\u0300-\\u036f]",
+                    "replacement": "",
+                }
+            },
             "analyzer": {
                 "folded": {
                     "type": "custom",
+                    "char_filter": ["accents"],
                     "tokenizer": "standard",
                     "filter": ["lowercase", "asciifolding"],
                 }
-            }
+            },
         },
     },
     "mappings": {
