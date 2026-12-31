@@ -169,6 +169,8 @@ A config file defines one company's users and groups **[agreed: one company, sim
 5. Drop failures, refill from remaining candidates, and return title, link, snippet and source.
 6. Write an audit record.
 
+**Known limit [agreed]:** ranking uses how common a word is across all documents, including ones the user can't see. The order of results can therefore hint that some hidden document uses a word, though never which one or what it says. Ignoring word rarity would close this, but make results worse for everyone. It can be changed later with one index setting and a rebuild.
+
 If Postgres is unavailable, search fails. It never returns unchecked results. If the embedding model is unavailable, search falls back to keywords and says so in the response.
 
 ### Chat
