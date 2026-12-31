@@ -12,8 +12,9 @@ MIGRATION_LOCK = 0x6B62_6D69  # arbitrary application-wide advisory lock key
 KB_NAMESPACE = UUID("6f1c2f0e-4a5b-5c8d-9e3f-1b7a2d4c6e80")
 
 
-def connect(settings: Settings) -> psycopg.Connection:
-    return psycopg.connect(settings.database_url, row_factory=dict_row)
+def connect(settings: Settings, **options) -> psycopg.Connection:
+    """`options` are psycopg connection options, such as `connect_timeout`."""
+    return psycopg.connect(settings.database_url, row_factory=dict_row, **options)
 
 
 def migrate(conn: psycopg.Connection) -> None:
