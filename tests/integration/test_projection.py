@@ -1,8 +1,10 @@
 import threading
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 import pytest
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 from opensearchpy.exceptions import RequestError
 from psycopg.pq import TransactionStatus
 
@@ -102,6 +104,17 @@ def test_purged_document_leaves_nothing(conn, os_client, index):
     project(conn, os_client, index, job(doc))
     assert matches(os_client, index, "quokka") == matches(os_client, index, "heronbill") == 0
     assert index_contents(os_client, index) == {(str(other), 0, "other", ("group:a",))}
+
+
+def test_purged_text_is_not_searchable_when_project_returns(conn, os_client, index):
+    """Searches without refreshing first, as a user would."""
+    doc = set_document(conn, "/a.md", ["the quokka file"], title="Heronbill")
+    query = {"query": {"multi_match": {"query": "quokka heronbill", "fields": ["title", "text"]}}}
+    project(conn, os_client, index, job(doc))
+    assert os_client.count(index=index, body=query)["count"] == 1
+    purge_documents(conn, [doc])
+    project(conn, os_client, index, job(doc))
+    assert os_client.count(index=index, body=query)["count"] == 0
 
 
 @pytest.mark.parametrize("state", ["pending", "skipped", "failed", "purged"])
@@ -338,13 +351,14 @@ def test_large_document_is_sent_in_batches_and_repaired_after_a_failure(
 
     def failing_bulk(body, **kwargs):
         if len(sizes) == 2:
-            raise OSError("connection lost")
+            raise OpenSearchConnectionError("N/A", "sent: chunk 5 word", OSError("chunk 5 word"))
         sizes.append(len(body.encode()))
         return bulk(body=body, **kwargs)
 
     monkeypatch.setattr(os_client, "bulk", failing_bulk)
-    with pytest.raises(OSError):
+    with pytest.raises(ProjectionError, match="ConnectionError") as e:
         project(conn, os_client, index, job(doc))
+    assert "chunk 5" not in "".join(traceback.format_exception(e.value))
     assert len(sizes) == 2 and max(sizes) <= projection.MAX_BATCH_BYTES
     assert 0 < len(index_contents(os_client, index)) < 8700
 

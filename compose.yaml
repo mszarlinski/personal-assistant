@@ -26,6 +26,11 @@ services:
       OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
       # The host disk is nearly full; at 95% OpenSearch would make indexes read-only.
       cluster.routing.allocation.disk.threshold_enabled: "false"
+      # Query Insights is on by default and stores the text of searches. Queries are never logged.
+      search.insights.top_queries.latency.enabled: "false"
+      search.insights.top_queries.cpu.enabled: "false"
+      search.insights.top_queries.memory.enabled: "false"
+      search.insights.top_queries.exporter.type: "none"
     ulimits:
       nofile: {soft: 65536, hard: 65536}
     ports:
