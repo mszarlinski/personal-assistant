@@ -12,10 +12,6 @@ from service_guard import ServiceMismatch, verify_ports
 from kb.db import connect, migrate
 from kb.settings import Settings
 
-TEST_DB = "kb_test"
-TEST_INDEX = "kb-test"
-
-
 def _load_dotenv() -> None:
     env = Path(__file__).resolve().parents[1] / ".env"
     if env.is_file():
@@ -26,6 +22,11 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+
+# KB_TEST_SUFFIX lets several checkouts run tests at once, each with its own database and index.
+SUFFIX = os.environ.get("KB_TEST_SUFFIX", "")
+TEST_DB = f"kb_test{SUFFIX}"
+TEST_INDEX = f"kb-test{SUFFIX}"
 
 
 @pytest.fixture
