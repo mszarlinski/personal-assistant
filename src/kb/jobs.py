@@ -59,59 +59,82 @@ def retry(conn: psycopg.Connection, job: Job, reason: str) -> None:
     `reason` must be a fixed code, never exception text.
     """
     attempts = job.attempts + 1
-    with conn.transaction():
-        if job.kind == "ingest" and attempts > len(RETRY_DELAYS):
-            _give_up(conn, job, attempts, reason)
-            return
-        delay = RETRY_DELAYS[min(attempts, len(RETRY_DELAYS)) - 1]
-        if job.kind == "project":
-            delay = min(delay, MAX_PROJECT_DELAY)
-        conn.execute(
-            "update jobs set attempts = %s, error = %s,"
-            " run_after = now() + make_interval(secs => %s) where id = %s",
-            (attempts, reason, delay, job.id),
-        )
-        _back_to_queue(conn, job.id)
+    if job.kind == "ingest" and attempts > len(RETRY_DELAYS):
+        _give_up(conn, job, attempts, reason)
+        return
+    delay = RETRY_DELAYS[min(attempts, len(RETRY_DELAYS)) - 1]
+    if job.kind == "project":
+        delay = min(delay, MAX_PROJECT_DELAY)
+    _back_to_queue(conn, job.id, attempts, reason, delay)
 
 
-def requeue_running(conn: psycopg.Connection) -> int:
-    """Queue the jobs a dead worker left running. Only safe while no worker is running."""
-    with conn.transaction():
-        rows = conn.execute("select id from jobs where state = 'running' order by id").fetchall()
-        for row in rows:
-            _back_to_queue(conn, row["id"])
+def requeue_running(conn: psycopg.Connection, kind: str | None = None) -> int:
+    """Queue the jobs, of one kind or all, that a dead worker or lane left running.
+
+    Only safe while nothing is working on those jobs. Commits after each one: holding several
+    could deadlock with an apply that queues the same ones in another order.
+    """
+    rows = conn.execute(
+        "select id from jobs where state = 'running' and (%(kind)s::text is null or kind = %(kind)s)"
+        " order by id",
+        {"kind": kind},
+    ).fetchall()
+    conn.commit()
+    for row in rows:
+        _back_to_queue(conn, row["id"])
     return len(rows)
 
 
-def _back_to_queue(conn: psycopg.Connection, job_id: int) -> None:
-    """Queue a running job, or delete it if the same job was queued again in the meantime."""
+def _back_to_queue(
+    conn: psycopg.Connection,
+    job_id: int,
+    attempts: int | None = None,
+    error: str | None = None,
+    delay: int | None = None,
+) -> None:
+    """Queue a running job, or delete it if the same job was queued again in the meantime.
+
+    Values left out stay as they are.
+    """
     try:
         with conn.transaction():
-            conn.execute("update jobs set state = 'queued' where id = %s", (job_id,))
+            # This must stay a single update. Updating the row again in the same transaction makes
+            # Postgres lock the document, for the foreign key, while we already hold the queued
+            # job. Apply and scan lock the document first and then queue the job: a deadlock.
+            conn.execute(
+                "update jobs set state = 'queued', attempts = coalesce(%s, attempts),"
+                " error = coalesce(%s, error),"
+                " run_after = coalesce(now() + make_interval(secs => %s), run_after)"
+                " where id = %s",
+                (attempts, error, delay, job_id),
+            )
     except UniqueViolation:
-        conn.execute("delete from jobs where id = %s", (job_id,))
+        with conn.transaction():
+            conn.execute("delete from jobs where id = %s", (job_id,))
 
 
 def _give_up(conn: psycopg.Connection, job: Job, attempts: int, reason: str) -> None:
     """Mark the job and its document failed. A document that is already indexed stays indexed."""
-    document = conn.execute(
-        "select state from documents where id = %s for update", (job.document_id,)
-    ).fetchone()
-    newer = conn.execute(
-        "select 1 from jobs where document_id = %s and kind = 'ingest' and state = 'queued'",
-        (job.document_id,),
-    ).fetchone()
-    if newer or document["state"] == "purged":
-        conn.execute("delete from jobs where id = %s", (job.id,))
-        return
-    if document["state"] != "indexed":
+    with conn.transaction():
+        # The document is locked before any job is touched, as everywhere else.
+        document = conn.execute(
+            "select state from documents where id = %s for update", (job.document_id,)
+        ).fetchone()
+        newer = conn.execute(
+            "select 1 from jobs where document_id = %s and kind = 'ingest' and state = 'queued'",
+            (job.document_id,),
+        ).fetchone()
+        if newer or document["state"] == "purged":
+            conn.execute("delete from jobs where id = %s", (job.id,))
+            return
+        if document["state"] != "indexed":
+            conn.execute(
+                "update documents set state = 'failed', reason = %s, version = version + 1"
+                " where id = %s",
+                (reason, job.document_id),
+            )
+            enqueue(conn, "project", job.document_id)
         conn.execute(
-            "update documents set state = 'failed', reason = %s, version = version + 1"
-            " where id = %s",
-            (reason, job.document_id),
+            "update jobs set state = 'failed', attempts = %s, error = %s where id = %s",
+            (attempts, reason, job.id),
         )
-        enqueue(conn, "project", job.document_id)
-    conn.execute(
-        "update jobs set state = 'failed', attempts = %s, error = %s where id = %s",
-        (attempts, reason, job.id),
-    )

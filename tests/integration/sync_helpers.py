@@ -90,3 +90,10 @@ def failing(monkeypatch, method, error):
         raise error
 
     monkeypatch.setattr(FilesystemConnector, method, wrapper)
+
+
+def fail_for_good(conn):
+    """Use up every attempt of the queued ingest jobs."""
+    for _ in range(5):
+        execute(conn, "update jobs set run_after = now() - interval '1 minute'")
+        ingest_all(conn)

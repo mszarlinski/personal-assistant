@@ -61,8 +61,14 @@ def scan(conn: psycopg.Connection, connection_name: str) -> ScanResult:
         if listing is None:
             _set_status(conn, connection_name, "error", problem)
             return ScanResult("error", 0, 0, 0)
-        added, changed, removed = _store(conn, connection_name, listing)
         status, detail = ("warning", "unreadable_items") if listing.unreadable else ("ok", None)
+        previous = conn.execute(
+            "select status from connections where name = %s", (connection_name,)
+        ).fetchone()
+        # Files that failed during an outage get another chance when the status changes. Not on
+        # every scan: a permanently broken file would then never stay visibly failed.
+        retry_failed = previous is not None and previous["status"] != status
+        added, changed, removed = _store(conn, connection_name, listing, retry_failed)
         _set_status(conn, connection_name, status, detail)
         return ScanResult(status, added, changed, removed)
 
@@ -82,7 +88,9 @@ def _set_status(conn: psycopg.Connection, name: str, status: str, detail: str | 
     )
 
 
-def _store(conn: psycopg.Connection, connection: str, listing: Listing) -> tuple[int, int, int]:
+def _store(
+    conn: psycopg.Connection, connection: str, listing: Listing, retry_failed: bool
+) -> tuple[int, int, int]:
     """Apply the listing; return how many documents were added, changed and removed."""
     rows = conn.execute(
         "select id, source_id, state, seen_fingerprint, access from documents"
@@ -118,9 +126,17 @@ def _store(conn: psycopg.Connection, connection: str, listing: Listing) -> tuple
             enqueue(conn, "project", doc)
         changed += new_content or new_access
 
-    # An earlier failure says nothing about the new content.
+    if retry_failed:
+        failed = conn.execute(
+            "select document_id from jobs"
+            " where kind = 'ingest' and state = 'failed' and document_id = any(%s)",
+            (list(items),),
+        ).fetchall()
+        reread += [r["document_id"] for r in failed]
+
+    # Start afresh: an earlier failure and its delay say nothing about the file as it is now.
     conn.execute(
-        "delete from jobs where kind = 'ingest' and state = 'failed' and document_id = any(%s)",
+        "delete from jobs where kind = 'ingest' and state <> 'running' and document_id = any(%s)",
         (reread,),
     )
     for doc in reread:

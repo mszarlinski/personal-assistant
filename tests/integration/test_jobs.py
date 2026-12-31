@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor, wait
+
 import pytest
 from integration.sync_helpers import execute, jobs, query
 
@@ -182,6 +184,31 @@ def test_purging_removes_a_failed_ingest_job(conn, add):
     assert jobs(conn, "ingest", "failed") == []
 
 
+@pytest.mark.parametrize(("kind", "failures"), [("project", 0), ("ingest", 0), ("ingest", 4)])
+def test_retry_does_not_deadlock_with_a_writer_queueing_the_same_job(
+    conn, settings, add, kind, failures
+):
+    """Apply and scan lock the document and then queue its job, as this writer does."""
+    doc = add("a", "pending")
+    queue(conn, kind, doc)
+    fail_repeatedly(conn, kind, failures)
+    make_due(conn)
+    with connect(settings) as worker, ThreadPoolExecutor(1) as pool:
+        job = claim(worker, kind)
+        conn.execute("select 1 from documents where id = %s for update", (doc,))
+        retrying = pool.submit(retry, worker, job, "source_unavailable")
+        wait([retrying], timeout=0.5)  # long enough to finish, or to block on the document
+        try:
+            enqueue(conn, kind, doc)
+        finally:
+            conn.commit()
+            retrying.result(timeout=10)
+    assert query(conn, "select document_id, state from jobs") == [
+        {"document_id": doc, "state": "queued"}
+    ]
+    assert document(conn, doc)["state"] == "pending"
+
+
 def test_requeue_running(conn, settings, add):
     docs = [add("a"), add("b")]
     for doc in docs:
@@ -213,3 +240,33 @@ def test_requeue_running_keeps_one_of_two_running_jobs(conn, add):
         claim(conn, "ingest")
     requeue_running(conn)
     assert jobs(conn, "ingest") == [doc] and jobs(conn, "ingest", "running") == []
+
+
+def test_requeue_running_can_be_limited_to_one_kind(conn, add):
+    doc = add("a")
+    for kind in ("ingest", "project"):
+        queue(conn, kind, doc)
+        claim(conn, kind)
+    assert requeue_running(conn, "project") == 1
+    assert jobs(conn, "project") == [doc] and jobs(conn, "ingest", "running") == [doc]
+    assert requeue_running(conn) == 1
+    assert jobs(conn, "ingest") == [doc]
+
+
+def test_requeue_running_commits_each_job(conn, settings, add):
+    """Holding several queued jobs at once could deadlock with an apply queueing the same ones."""
+    docs = [add("a"), add("b")]
+    for doc in docs:
+        queue(conn, "project", doc)
+        claim(conn, "project")
+    with connect(settings) as writer, ThreadPoolExecutor(1) as pool:
+        enqueue(writer, "project", docs[1])
+        requeueing = pool.submit(requeue_running, conn)
+        wait([requeueing], timeout=0.5)  # blocks on the second job until the writer commits
+        try:
+            enqueue(writer, "project", docs[0])
+        finally:
+            writer.commit()
+            requeueing.result(timeout=10)
+    assert sorted(jobs(conn, "project")) == sorted(docs)
+    assert jobs(conn, "project", "running") == []

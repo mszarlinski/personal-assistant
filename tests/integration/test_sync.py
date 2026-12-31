@@ -9,6 +9,7 @@ from integration.sync_helpers import (
     configure,
     connection_row,
     execute,
+    fail_for_good,
     failing,
     get,
     ingest_all,
@@ -21,7 +22,7 @@ from psycopg.pq import TransactionStatus
 
 from kb.apply import apply_company, apply_private
 from kb.db import connect, document_id
-from kb.jobs import enqueue
+from kb.jobs import claim, enqueue, retry
 from kb.sync import ScanResult, UnknownConnection, scan
 
 
@@ -255,3 +256,64 @@ def test_changed_file_replaces_its_failed_job(conn, synced):
     os.utime(path)
     scan(conn, "docs")
     assert jobs(conn, "ingest", "failed") == [] and jobs(conn, "ingest") == [doc]
+
+
+def test_changed_file_is_read_at_once_despite_an_earlier_retry(conn, synced):
+    path = synced / "a.md"
+    enqueue(conn, "ingest", document_id("docs", str(path)))
+    for _ in range(4):
+        execute(conn, "update jobs set run_after = now() - interval '1 minute'")
+        retry(conn, claim(conn, "ingest"), "item_unreadable")
+    path.write_text("edited")
+    scan(conn, "docs")
+    assert query(conn, "select attempts, error from jobs") == [{"attempts": 0, "error": None}]
+    ingest_all(conn)
+    assert texts(conn, path) == ["edited"]
+
+
+def test_files_that_failed_while_the_root_was_away_are_read_when_it_returns(conn, root):
+    configure(conn, root)
+    scan(conn, "docs")
+    away = root.with_name("unmounted")
+    root.rename(away)
+    scan(conn, "docs")
+    fail_for_good(conn)
+    assert get(conn, root / "a.md")["state"] == "failed"
+    away.rename(root)
+    assert scan(conn, "docs") == ScanResult("ok", 0, 0, 0)
+    ingest_all(conn)
+    for path in (root / "a.md", root / "sub" / "b.md"):
+        assert (get(conn, path)["state"], get(conn, path)["reason"]) == ("indexed", None)
+    assert jobs(conn, "ingest", "failed") == []
+
+
+def test_files_that_failed_in_an_unreadable_folder_are_read_when_it_is_readable(conn, root):
+    configure(conn, root)
+    scan(conn, "docs")
+    (root / "sub").chmod(0)
+    try:
+        assert scan(conn, "docs").status == "warning"
+        fail_for_good(conn)
+    finally:
+        (root / "sub").chmod(0o700)
+    path = root / "sub" / "b.md"
+    assert get(conn, path)["state"] == "failed"
+    assert scan(conn, "docs").status == "ok"
+    ingest_all(conn)
+    assert get(conn, path)["state"] == "indexed" and jobs(conn, "ingest", "failed") == []
+
+
+def test_broken_file_stays_failed_while_the_connection_is_healthy(conn, root):
+    path = root / "a.md"
+    path.chmod(0)
+    try:
+        configure(conn, root)
+        scan(conn, "docs")
+        fail_for_good(conn)
+        failed = get(conn, path)
+        for _ in range(3):
+            assert scan(conn, "docs") == ScanResult("ok", 0, 0, 0)
+    finally:
+        path.chmod(0o600)
+    assert failed["state"] == "failed" and get(conn, path) == failed
+    assert jobs(conn, "ingest", "failed") == [failed["id"]] and jobs(conn, "ingest") == []
