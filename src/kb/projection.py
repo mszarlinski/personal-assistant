@@ -1,0 +1,165 @@
+"""Make OpenSearch match Postgres. The index is a copy that can be rebuilt at any time."""
+
+from uuid import UUID
+
+import psycopg
+from opensearchpy import OpenSearch
+from opensearchpy.exceptions import OpenSearchException, RequestError, TransportError
+from opensearchpy.helpers import scan, streaming_bulk
+
+from kb.jobs import Job, enqueue
+
+INDEX_LOCK = 0x6B62_6978  # advisory lock key: projections share it, a rebuild takes it alone
+MAX_BATCH_BYTES = 2 * 1024 * 1024
+# Generous, because a write that we gave up on can still be carried out by OpenSearch later.
+TIMEOUT = 120
+
+INDEX_BODY = {
+    "settings": {
+        "number_of_shards": 1,
+        "number_of_replicas": 0,
+        "analysis": {
+            "analyzer": {
+                "folded": {
+                    "type": "custom",
+                    "tokenizer": "standard",
+                    "filter": ["lowercase", "asciifolding"],
+                }
+            }
+        },
+    },
+    "mappings": {
+        "dynamic": "strict",
+        "properties": {
+            "document_id": {"type": "keyword"},
+            "ordinal": {"type": "integer"},
+            "doc_version": {"type": "long"},
+            "access": {"type": "keyword"},
+            "title": {"type": "text", "analyzer": "folded"},
+            "text": {"type": "text", "analyzer": "folded"},
+        },
+    },
+}
+
+
+class ProjectionError(Exception):
+    """OpenSearch didn't do all of the work. The message never contains document content."""
+
+
+def create_index(os_client: OpenSearch, name: str) -> None:
+    """Create the index unless it exists. Safe when several processes start at once."""
+    try:
+        os_client.indices.create(index=name, body=INDEX_BODY, request_timeout=TIMEOUT)
+    except RequestError as e:
+        if e.error != "resource_already_exists_exception":
+            raise
+
+
+def project(conn: psycopg.Connection, os_client: OpenSearch, index: str, job: Job) -> None:
+    """Make the index match the current state of the job's document, or raise.
+
+    Running it again repairs a partial failure. The job itself is left for the caller to finish
+    or retry. The caller provides a connection that is not inside a `conn.transaction()` block:
+    any open transaction is committed first, and the work is committed before returning.
+    """
+    conn.commit()  # otherwise the block below would only be a savepoint and keep its locks
+    try:
+        with conn.transaction():
+            conn.execute("select pg_advisory_xact_lock_shared(%s)", (INDEX_LOCK,))
+            _project(conn, os_client, index, job.document_id)
+    except OpenSearchException as e:
+        # The original message can quote document content.
+        status = e.status_code if isinstance(e, TransportError) else ""
+        raise ProjectionError(f"{job.document_id}: {type(e).__name__} {status}") from None
+
+
+def _project(conn: psycopg.Connection, os_client: OpenSearch, index: str, doc: UUID) -> None:
+    # Writing to a missing index would create it without our mapping.
+    if not os_client.indices.exists(index=index):
+        raise ProjectionError(f"index {index} does not exist")
+    row = conn.execute(
+        "select state, version, title, access from documents where id = %s for update", (doc,)
+    ).fetchone()
+    outdated: list[dict] = [{"term": {"document_id": str(doc)}}]
+    if row and row["state"] == "indexed":
+        _write_chunks(conn, os_client, index, doc, row)
+        outdated.append({"range": {"doc_version": {"lt": row["version"]}}})
+    # The delete only finds chunks that are visible to search, so make earlier writes visible.
+    _refresh(os_client, index)
+    result = os_client.delete_by_query(
+        index=index, body={"query": {"bool": {"filter": outdated}}}, request_timeout=TIMEOUT
+    )
+    if result["failures"] or result["version_conflicts"] or result["timed_out"]:
+        raise ProjectionError(f"{doc}: old chunks were not all deleted")
+    if result["deleted"]:
+        _refresh(os_client, index)  # deleted text stays searchable until the next refresh
+
+
+def _write_chunks(
+    conn: psycopg.Connection, os_client: OpenSearch, index: str, doc: UUID, row: dict
+) -> None:
+    chunks = conn.execute(
+        "select ordinal, text from chunks where document_id = %s order by ordinal", (doc,)
+    )
+    actions = (
+        {
+            "_index": index,
+            "_id": f"{doc}:{chunk['ordinal']}",
+            "_version": row["version"],
+            "_version_type": "external_gte",
+            "_source": {
+                "document_id": str(doc),
+                "ordinal": chunk["ordinal"],
+                "doc_version": row["version"],
+                "access": row["access"],
+                "title": row["title"],
+                "text": chunk["text"],
+            },
+        }
+        for chunk in chunks
+    )
+    results = streaming_bulk(
+        os_client,
+        actions,
+        max_chunk_bytes=MAX_BATCH_BYTES,
+        raise_on_error=False,  # its error would carry the document's text
+        request_timeout=TIMEOUT,
+    )
+    for ok, item in results:
+        if not ok:
+            error = item["index"]["error"]["type"]
+            raise ProjectionError(f"{item['index']['_id']}: {error}")
+
+
+def _refresh(os_client: OpenSearch, index: str) -> None:
+    result = os_client.indices.refresh(index=index, request_timeout=TIMEOUT)
+    if result["_shards"]["failed"]:
+        raise ProjectionError(f"index {index} could not be refreshed")
+
+
+def rebuild(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> int:
+    """Replace the index with an empty one and queue every document; returns how many.
+
+    Search finds nothing until the jobs have run. If this fails, run it again. As with `project`,
+    any open transaction is committed first and `conn.transaction()` blocks are refused.
+    """
+    conn.commit()
+    with conn.transaction():
+        # Wait for running projections, whose write could recreate the index without our mapping.
+        conn.execute("select pg_advisory_xact_lock(%s)", (INDEX_LOCK,))
+        os_client.indices.delete(index=index, ignore_unavailable=True, request_timeout=TIMEOUT)
+        create_index(os_client, index)
+        # Documents are locked before jobs, as everywhere, so that this can't deadlock.
+        rows = conn.execute("select id from documents order by id for key share").fetchall()
+        for row in rows:
+            enqueue(conn, "project", row["id"])
+    return len(rows)
+
+
+def index_contents(os_client: OpenSearch, index: str) -> set[tuple[str, int, str, tuple[str, ...]]]:
+    """Every chunk in the index as (document ID, ordinal, text, sorted access), for tests."""
+    _refresh(os_client, index)
+    sources = (hit["_source"] for hit in scan(os_client, index=index))
+    return {
+        (s["document_id"], s["ordinal"], s["text"], tuple(sorted(s["access"]))) for s in sources
+    }
