@@ -16,7 +16,10 @@ def test_AT_1_1_services_healthy_and_loopback_only(conn, os_client):
     """Postgres and OpenSearch are healthy and listen only on 127.0.0.1 (Global Constraints)."""
     out = subprocess.run(
         ["docker", "compose", "ps", "--format", "json"],
-        cwd=REPO, capture_output=True, text=True, check=True,
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
     rows = json.loads(out) if out.startswith("[") else [json.loads(x) for x in out.splitlines()]
     services = {r["Service"]: r for r in rows}
@@ -53,8 +56,10 @@ def test_AT_1_2_setting_up_twice_loses_no_data(conn):
 
 PASSING = "def test_AT_1_1_ok():\n    assert True\n"
 GIT_ENV = {
-    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test",
-    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.test",
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.test",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.test",
 }
 
 
@@ -64,6 +69,7 @@ def _git(repo, *args):
 
 
 def _repo(tmp_path, source=PASSING, tag=True):
+    tmp_path.mkdir(parents=True)
     _git(tmp_path, "init", "-q", "-b", "main")
     f = tmp_path / "tests" / "acceptance" / "test_task_01.py"
     f.parent.mkdir(parents=True)
@@ -78,7 +84,12 @@ def _repo(tmp_path, source=PASSING, tag=True):
 def _accept(repo, n="1"):
     env = {**os.environ, "KB_ACCEPT_PYTHON": sys.executable}
     return subprocess.run(
-        [sys.executable, str(ACCEPT), n], cwd=repo, env=env, capture_output=True, text=True
+        [sys.executable, str(ACCEPT), n],
+        check=False,
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
     )
 
 
