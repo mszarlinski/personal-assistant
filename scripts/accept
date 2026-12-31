@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Run and protect the acceptance tests: scripts/accept N runs tasks 1..N.
+
+Fails unless, for every task 1..N: tests/acceptance/test_task_NN.py exists, tag accept-NN
+exists, and the file is byte-identical to the tag (committed or not). Also fails if any test
+fails, is skipped or xfailed, or if no test ran. Run from inside the repository.
+
+KB_ACCEPT_PYTHON overrides the interpreter that runs pytest (default: `uv run python`).
+"""
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+
+def git(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True)
+
+
+def label(name: str) -> str:
+    m = re.match(r"test_AT_(\d+)_(\d+)", name)
+    return f"AT-{m[1]}.{m[2]}" if m else name
+
+
+def check_locks(root: Path, n: int) -> tuple[list[str], list[str]]:
+    problems, files = [], []
+    for k in range(1, n + 1):
+        rel = f"tests/acceptance/test_task_{k:02d}.py"
+        tag = f"accept-{k:02d}"
+        path = root / rel
+        if not path.is_file():
+            problems.append(f"missing file {rel}")
+            continue
+        files.append(rel)
+        shown = git("show", f"{tag}:{rel}", cwd=root)
+        if git("rev-parse", "--verify", "--quiet", f"refs/tags/{tag}", cwd=root).returncode:
+            problems.append(f"missing tag {tag}")
+        elif shown.returncode:
+            problems.append(f"tag {tag} does not contain {rel}")
+        elif shown.stdout != path.read_bytes():
+            problems.append(f"locked file {rel} differs from tag {tag}")
+    return problems, files
+
+
+def main() -> int:
+    if len(sys.argv) != 2 or not sys.argv[1].isdigit() or int(sys.argv[1]) < 1:
+        print("usage: scripts/accept N   (N >= 1)", file=sys.stderr)
+        return 2
+    n = int(sys.argv[1])
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode:
+        print("FAIL not inside a git repository")
+        return 1
+    root = Path(top.stdout.decode().strip())
+
+    problems, files = check_locks(root, n)
+    for p in problems:
+        print(f"FAIL {p}")
+    if problems:
+        print(f"accept {n}: FAILED ({len(problems)} lock problem(s)); tests not run")
+        return 1
+
+    python = shlex.split(os.environ.get("KB_ACCEPT_PYTHON", "uv run python"))
+    with tempfile.TemporaryDirectory() as tmp:
+        xml = Path(tmp) / "result.xml"
+        run = subprocess.run(
+            [*python, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={xml}", *files],
+            cwd=root,
+        )
+        cases = ET.parse(xml).getroot().iter("testcase") if xml.exists() else []
+        passed = failed = skipped = 0
+        for case in cases:
+            name = label(case.get("name", "?"))
+            bad = case.find("failure") if case.find("failure") is not None else case.find("error")
+            skip = case.find("skipped")
+            if skip is not None:
+                skipped += 1
+                print(f"SKIP {name}: {skip.get('message', '')}")
+            elif bad is not None:
+                failed += 1
+                msg = (bad.get("message") or "").strip().splitlines()
+                print(f"FAIL {name}: {msg[0] if msg else ''}")
+            else:
+                passed += 1
+                print(f"PASS {name}")
+
+    total = passed + failed + skipped
+    print(f"accept {n}: {passed} passed, {failed} failed, {skipped} skipped")
+    if total == 0:
+        print("FAIL no tests ran")
+        return 1
+    if failed or skipped or run.returncode:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
