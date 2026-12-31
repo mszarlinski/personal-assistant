@@ -7,6 +7,7 @@ fails, is skipped or xfailed, or if no test ran. Run from inside the repository.
 
 KB_ACCEPT_PYTHON overrides the interpreter that runs pytest (default: `uv run python`).
 """
+import ast
 import os
 import re
 import shlex
@@ -24,6 +25,20 @@ def git(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
 def label(name: str) -> str:
     m = re.match(r"test_AT_(\d+)_(\d+)", name)
     return f"AT-{m[1]}.{m[2]}" if m else name
+
+
+def uses_xfail(path: Path) -> bool:
+    """True if the code mentions xfail as a name or attribute (strings and comments don't count)."""
+    try:
+        tree = ast.parse(path.read_text())
+    except SyntaxError:
+        return False  # pytest will report the collection error
+    return any(
+        (isinstance(n, ast.Attribute) and n.attr == "xfail")
+        or (isinstance(n, ast.Name) and n.id == "xfail")
+        or (isinstance(n, ast.alias) and n.name == "xfail")
+        for n in ast.walk(tree)
+    )
 
 
 def check_locks(root: Path, n: int) -> tuple[list[str], list[str]]:
@@ -87,6 +102,11 @@ def main() -> int:
             else:
                 passed += 1
                 print(f"PASS {name}")
+
+    for rel in files:
+        if uses_xfail(root / rel):
+            failed += 1
+            print(f"FAIL {rel} uses xfail; an expected failure can hide a real one")
 
     total = passed + failed + skipped
     print(f"accept {n}: {passed} passed, {failed} failed, {skipped} skipped")

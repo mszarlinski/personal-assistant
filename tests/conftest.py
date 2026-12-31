@@ -7,6 +7,7 @@ import psycopg
 import pytest
 from opensearchpy import OpenSearch
 from opensearchpy.exceptions import OpenSearchException
+from service_guard import ServiceMismatch, verify_ports
 
 from kb.db import connect, migrate
 from kb.settings import Settings
@@ -39,24 +40,42 @@ def settings(tmp_path) -> Settings:
     )
 
 
+@pytest.fixture(scope="session")
+def verified_services():
+    """Fail unless the configured ports are this project's Compose services (checked once)."""
+    pg, os_port = (
+        int(os.environ.get("KB_PG_PORT", "5432")),
+        int(os.environ.get("KB_OS_PORT", "9200")),
+    )
+    try:
+        verify_ports(pg, os_port)
+    except ServiceMismatch as e:
+        pytest.fail(str(e), pytrace=False)
+
+
 @pytest.fixture
-def conn(settings):
-    """A migrated, empty kb_test database, recreated for each test."""
+def empty_db(settings, verified_services):
+    """Settings pointing at a freshly recreated, empty kb_test database."""
     admin_url = settings.database_url.rsplit("/", 1)[0] + "/postgres"
     try:
         with psycopg.connect(admin_url, autocommit=True) as admin:
             admin.execute(f"drop database if exists {TEST_DB} with (force)")
             admin.execute(f"create database {TEST_DB}")
-        connection = connect(settings)
     except psycopg.OperationalError as e:
         pytest.fail(f"Postgres is not reachable (docker compose up -d --wait): {e}")
-    with connection:
+    return settings
+
+
+@pytest.fixture
+def conn(empty_db):
+    """A migrated, empty kb_test database, recreated for each test."""
+    with connect(empty_db) as connection:
         migrate(connection)
         yield connection
 
 
 @pytest.fixture
-def os_client(settings):
+def os_client(settings, verified_services):
     """OpenSearch client with the kb-test index removed before and after each test."""
     client = OpenSearch(hosts=[settings.opensearch_url])
     try:
