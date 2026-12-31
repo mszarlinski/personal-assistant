@@ -4,7 +4,6 @@ import pytest
 
 from kb.connectors.base import Connector, ItemGone, ItemPrivate
 
-
 FILES = {"a.md": b"# A", "team/b.txt": b"plan", "hr/pay.md": b"secret"}
 
 
