@@ -54,7 +54,7 @@ def purge_documents(conn: psycopg.Connection, ids: list[UUID]) -> None:
     """Keep only the id, connection, state and version of each document; drop its content."""
     conn.execute("delete from chunks where document_id = any(%s)", (ids,))
     conn.execute(
-        "delete from jobs where kind = 'ingest' and state = 'queued' and document_id = any(%s)",
+        "delete from jobs where kind = 'ingest' and state <> 'running' and document_id = any(%s)",
         (ids,),
     )
     rows = conn.execute(
