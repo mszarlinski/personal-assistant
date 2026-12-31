@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -134,3 +136,37 @@ def test_chunks_lose_nothing_but_whitespace(text):
     chunks = chunk(text)
     assert all(0 < len(c) <= 1200 and c.strip() for c in chunks)
     assert "".join("".join(chunks).split()) == "".join(text.split())
+
+
+def test_title_is_capped_at_200_characters():
+    assert parse("a.md", b"# " + b"t" * 500).title == "t" * 200
+    assert parse("a.md", b"# " + b"t" * 200).title == "t" * 200
+    assert parse("n" * 500 + ".txt", b"hello").title == "n" * 200
+
+
+def timed(fn):
+    start = time.monotonic()
+    result = fn()
+    assert time.monotonic() - start < 5
+    return result
+
+
+def test_heading_with_many_interior_spaces_is_fast():
+    data = b"# a" + b" " * 200_000 + b"b"
+    assert timed(lambda: parse("a.md", data)).title == "a"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "x" * 10_000_000,
+        "word " * 2_000_000,
+        "a\n" * 5_000_000,
+        "a" + "\n" * 10_000_000 + "b",
+    ],
+    ids=["no-spaces", "words", "short-lines", "blank-lines"],
+)
+def test_huge_inputs_are_chunked_quickly(text):
+    chunks = timed(lambda: chunk(text))
+    assert all(0 < len(c) <= 1200 for c in chunks)
+    assert len("".join("".join(chunks).split())) == len("".join(text.split()))

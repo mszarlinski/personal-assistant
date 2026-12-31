@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 MAX_BYTES = 10 * 1024 * 1024
+MAX_TITLE = 200
 SUPPORTED = {".md", ".markdown", ".txt"}
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}#(?:[ \t]+(.*))?$")
-CLOSING_HASHES = re.compile(r"(?:^|[ \t]+)#+$")
 PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 
 
@@ -43,7 +43,7 @@ def parse(filename: str, data: bytes) -> Parsed:
     if not text.strip():
         raise Skip("empty")
     title = markdown_title(text) if suffix != ".txt" else ""
-    return Parsed(title or name.stem, text)
+    return Parsed((title or name.stem)[:MAX_TITLE].strip(), text)
 
 
 def markdown_title(text: str) -> str:
@@ -57,7 +57,9 @@ def markdown_title(text: str) -> str:
         elif opening:
             fence = opening[1]
         elif heading := HEADING.match(line):
-            return CLOSING_HASHES.sub("", (heading[1] or "").strip()).strip()
+            title = (heading[1] or "").strip()
+            body = title.rstrip("#")  # an optional closing run of #, set off by a space or tab
+            return body.rstrip() if not body or body[-1] in " \t" else title
     return ""
 
 
@@ -90,9 +92,15 @@ def chunk(text: str, max_chars: int = 1200) -> list[str]:
 def split_long(paragraph: str, max_chars: int) -> list[str]:
     """Split a stripped paragraph at the last whitespace within the limit, else mid-word."""
     pieces = []
-    while len(paragraph) > max_chars:
-        cut = next((i for i in range(max_chars, 0, -1) if paragraph[i].isspace()), max_chars)
-        pieces.append(paragraph[:cut].rstrip())
-        paragraph = paragraph[cut:].lstrip()
-    pieces.append(paragraph)
+    start = 0
+    while len(paragraph) - start > max_chars:
+        cut = next(
+            (i for i in range(start + max_chars, start, -1) if paragraph[i].isspace()),
+            start + max_chars,
+        )
+        pieces.append(paragraph[start:cut].rstrip())
+        start = cut
+        while paragraph[start].isspace():  # the rest of a stripped paragraph is never all blank
+            start += 1
+    pieces.append(paragraph[start:])
     return pieces
