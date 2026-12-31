@@ -1,6 +1,8 @@
 # Files and folders that must never be indexed or shown. Private always wins.
 # Each entry starts with /, ~/ or **/ . A folder protects everything beneath it.
 # * stays within one folder name, ** crosses folders. Matching ignores case.
+# Put quotes around any path containing " #": YAML treats the rest of the line as a comment.
+# ? matches one ordinary character; it may not match letters such as ß, so prefer *.
 # Hidden files and key files are always excluded, whatever is listed here.
 private:
   files:

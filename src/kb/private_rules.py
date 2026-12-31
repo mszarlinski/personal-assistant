@@ -5,12 +5,11 @@ import glob
 import os
 import posixpath
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-import yaml
-
-from kb.paths import ConfigError, normalise
+from kb.paths import ConfigError, load_yaml, normalise
 
 _BUILTIN_PATTERNS = (
     ".*",
@@ -34,8 +33,15 @@ def is_builtin_excluded(relative_path: str) -> bool:
     return False
 
 
-def _strip(entry: str) -> str:
-    return entry.rstrip("/") or "/"
+_DATA_VOLUME = "/System/Volumes/Data"
+
+
+def _canon(path: str) -> str:
+    """Collapse repeated slashes and '.' segments; treat the macOS data volume as the root."""
+    path = posixpath.normpath("/" + path.lstrip("/"))
+    if path == _DATA_VOLUME or path.startswith(_DATA_VOLUME + "/"):
+        path = path[len(_DATA_VOLUME) :] or "/"
+    return path
 
 
 def _ancestors(path: str) -> Iterable[str]:
@@ -48,44 +54,85 @@ def _ancestors(path: str) -> Iterable[str]:
         path = parent
 
 
-def _is_pattern(entry: str) -> bool:
-    return "*" in entry or "?" in entry
+def _is_wild(segment: str) -> bool:
+    return "*" in segment or "?" in segment
 
 
-def _compile(pattern: str) -> re.Pattern[str]:
-    return re.compile(
-        glob.translate(normalise(pattern).replace("[", "[[]"), recursive=True, include_hidden=True)
-    )
+def _forms(path: str) -> set[str]:
+    """Normalised literal and resolved forms of a rule path."""
+    return {normalise(_canon(path)), normalise(_canon(os.path.realpath(path)))}
 
 
 @dataclass(frozen=True)
 class _Rule:
-    entry: str  # expanded, no trailing slash
+    entry: str  # expanded and cleaned, no trailing slash
     literals: tuple[str, ...]  # normalised path forms; empty for patterns
+    patterns: tuple[tuple[str, str], ...]  # (literal prefix, wildcard remainder); empty for paths
 
     def matcher(self):
         if self.literals:
             literals = set(self.literals)
             return lambda p: p in literals
-        regex = _compile(self.entry)
-        return lambda p: regex.match(p) is not None
+        compiled = [
+            (
+                prefix,
+                re.compile(
+                    glob.translate(rest.replace("[", "[[]"), recursive=True, include_hidden=True)
+                ),
+            )
+            for prefix, rest in self.patterns
+        ]
+
+        def match(p: str) -> bool:
+            return any(
+                p.startswith(prefix) and regex.match(p[len(prefix) :]) is not None
+                for prefix, regex in compiled
+            )
+
+        return match
 
 
-def _check_entry(entry: object) -> str:
+def _bad_char(text: str) -> bool:
+    return any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)
+
+
+def _make_rule(entry: object) -> _Rule:
     if not isinstance(entry, str) or not entry.strip():
         raise ConfigError(f"private entry must be a non-empty string, got {entry!r}")
+    if _bad_char(entry):
+        raise ConfigError(f"private entry {entry!r} contains a control character")
     if entry != entry.strip():
         raise ConfigError(f"private entry {entry!r} has leading or trailing spaces")
+    original = entry
     if entry.startswith("~/"):
         home = os.path.expanduser("~")
         if home.startswith("~"):
             raise ConfigError(f"cannot expand the home folder in {entry!r}")
         entry = home.rstrip("/") + entry[1:]
     if not entry.startswith(("/", "**/")):
-        raise ConfigError(f"private entry {entry!r} must start with /, ~/ or **/")
-    if ".." in entry.split("/"):
-        raise ConfigError(f"private entry {entry!r} must not contain '..'")
-    return _strip(entry)
+        raise ConfigError(f"private entry {original!r} must start with /, ~/ or **/")
+    segments = [s for s in entry.split("/") if s not in ("", ".")]
+    if ".." in segments:
+        raise ConfigError(f"private entry {original!r} must not contain '..'")
+    for seg in segments:
+        if "**" in seg and seg != "**":
+            raise ConfigError(f"private entry {original!r}: '**' must be a whole folder name")
+    if not any(_is_wild(s) for s in segments):
+        path = "/" + "/".join(segments)
+        return _Rule(path, tuple(sorted(_forms(path))), ())
+    first = next(i for i, s in enumerate(segments) if _is_wild(s))
+    prefix = "/" + "/".join(segments[:first])
+    rest = normalise("/" + "/".join(segments[first:]))
+    prefixes = {_canon(prefix)} | {_canon(os.path.realpath(prefix))}
+    patterns = tuple(sorted((normalise(p).rstrip("/"), rest) for p in prefixes))
+    cleaned = "/".join(segments) if segments[0] == "**" else "/" + "/".join(segments)
+    return _Rule(cleaned, (), patterns)
+
+
+def _drive(value: object) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(d, str) and d for d in value):
+        raise ConfigError(f"'drive' must be a list of non-empty strings, got {value!r}")
+    return list(value)
 
 
 class PrivateRules:
@@ -96,10 +143,7 @@ class PrivateRules:
 
     @classmethod
     def parse(cls, text: str) -> "PrivateRules":
-        try:
-            doc = yaml.safe_load(text)
-        except yaml.YAMLError as e:
-            raise ConfigError(f"private rules are not valid YAML: {e}") from e
+        doc = load_yaml(text)
         if not isinstance(doc, dict) or set(doc) != {"private"}:
             raise ConfigError("private rules need exactly one top-level key: 'private'")
         body = doc["private"]
@@ -113,28 +157,20 @@ class PrivateRules:
         entries = body["files"]
         if not isinstance(entries, list):
             raise ConfigError(f"'files' must be a list, got {entries!r}")
-        rules = []
-        for raw in entries:
-            entry = _check_entry(raw)
-            if _is_pattern(entry):
-                rules.append(_Rule(entry, ()))
-            else:
-                forms = {normalise(entry), normalise(os.path.realpath(entry))}
-                rules.append(_Rule(entry, tuple(sorted(forms))))
-        drive = body.get("drive", [])
-        if not isinstance(drive, list) or not all(isinstance(d, str) and d for d in drive):
-            raise ConfigError(f"'drive' must be a list of non-empty strings, got {drive!r}")
-        return cls(rules, list(drive))
+        return cls([_make_rule(e) for e in entries], _drive(body.get("drive", [])))
 
     def _hits(self, path: str) -> list[bool]:
-        if not path.startswith("/") or ".." in path.split("/"):
+        if not path.startswith("/") or ".." in path.split("/") or _bad_char(path):
             return [True] * len(self._rules)  # ambiguous: treat as private
-        forms = list(_ancestors(normalise(posixpath.normpath(path))))
+        forms = list(_ancestors(normalise(_canon(path))))
         return [any(m(f) for f in forms) for m in self._matchers]
 
     def is_private(self, path: str) -> bool:
-        if not path.startswith("/") or ".." in path.split("/"):
-            return True
+        """True if the path, or any parent folder of it, matches a rule.
+
+        Callers must pass a real, absolute path: symlinks are not resolved here. A relative
+        path, or one containing '..' or a control character, is ambiguous and counts as private.
+        """
         return any(self._hits(path))
 
     def unmatched(self, paths: Iterable[str]) -> list[str]:
@@ -145,19 +181,67 @@ class PrivateRules:
 
     def to_json(self) -> dict:
         return {
-            "files": [{"entry": r.entry, "literals": list(r.literals)} for r in self._rules],
+            "files": [
+                {
+                    "entry": r.entry,
+                    "literals": list(r.literals),
+                    "patterns": [{"prefix": p, "rest": rest} for p, rest in r.patterns],
+                }
+                for r in self._rules
+            ],
             "drive": list(self._drive),
         }
 
     @classmethod
     def from_json(cls, body: dict) -> "PrivateRules":
-        try:
-            rules = [_Rule(f["entry"], tuple(f["literals"])) for f in body["files"]]
-            drive = list(body["drive"])
-            for r in rules:
-                ok = isinstance(r.entry, str) and all(isinstance(x, str) for x in r.literals)
-                if not ok or bool(r.literals) == _is_pattern(r.entry):
-                    raise ConfigError(f"stored private rule {r.entry!r} is malformed")
-        except (KeyError, TypeError) as e:
-            raise ConfigError(f"stored private rules are malformed: {e!r}") from e
-        return cls(rules, drive)
+        """Rebuild rules from `to_json` output; anything unexpected is an error."""
+
+        def bad(why: str) -> ConfigError:
+            return ConfigError(f"stored private rules are malformed: {why}")
+
+        def strings(value: object, what: str) -> list[str]:
+            if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+                raise bad(f"{what} must be a list of strings")
+            return value
+
+        if not isinstance(body, dict) or not isinstance(body.get("files"), list):
+            raise bad("'files' must be a list")
+        rules = []
+        for f in body["files"]:
+            if not isinstance(f, dict):
+                raise bad("each file rule must be a mapping")
+            entry = f.get("entry")
+            if not isinstance(entry, str) or not entry.startswith(("/", "**/")) or _bad_char(entry):
+                raise bad(f"invalid entry {entry!r}")
+            if ".." in entry.split("/"):
+                raise bad(f"invalid entry {entry!r}")
+            literals = strings(f.get("literals"), "literals")
+            raw = f.get("patterns")
+            if not isinstance(raw, list) or not all(
+                isinstance(x, dict)
+                and isinstance(x.get("prefix"), str)
+                and isinstance(x.get("rest"), str)
+                for x in raw
+            ):
+                raise bad(f"patterns of {entry!r} must be a list of prefix/rest mappings")
+            patterns = [(x["prefix"], x["rest"]) for x in raw]
+            if bool(literals) == bool(patterns) or bool(patterns) != any(
+                _is_wild(s) for s in entry.split("/")
+            ):
+                raise bad(
+                    f"rule {entry!r} must hold either literals or patterns, matching its form"
+                )
+            for lit in literals:
+                if not lit.startswith("/") or normalise(lit) != lit:
+                    raise bad(f"invalid literal {lit!r} in {entry!r}")
+            for prefix, rest in patterns:
+                if (
+                    (prefix and not prefix.startswith("/"))
+                    or prefix.endswith("/")
+                    or not rest.startswith("/")
+                    or normalise(prefix) != prefix
+                    or normalise(rest) != rest
+                ):
+                    raise bad(f"invalid pattern in {entry!r}")
+            rules.append(_Rule(entry, tuple(literals), tuple(patterns)))
+        return cls(rules, _drive(body.get("drive")))

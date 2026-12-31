@@ -179,3 +179,156 @@ def test_example_file_parses():
     r = PrivateRules.parse(text)
     assert r.is_private("/srv/company/hr/a.md")
     assert r.is_private("/x/Salary.xlsx")
+
+
+# ---- fix round 1 ----
+
+
+def parse_files(*files, drive=None):
+    body = {"files": list(files)}
+    if drive is not None:
+        body["drive"] = drive
+    return PrivateRules.parse(yaml.safe_dump({"private": body}))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "private: {files: [/a]}\nprivate: {files: []}",
+        "private:\n  files: [/a]\n  files: []",
+        "private: {files: [2025-13-45]}",
+        "private: {files: [/a, 2025-01-01]}",
+    ],
+)
+def test_c1_duplicate_keys_and_yaml_value_errors_are_rejected(text):
+    with pytest.raises(ConfigError):
+        PrivateRules.parse(text)
+
+
+def test_i1_pattern_through_a_symlink_matches_the_real_path(tmp_path):
+    real = tmp_path / "real"
+    (real / "hr").mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    assert parse_files(f"{link}/hr/*.md").is_private(str(real / "hr" / "a.md"))
+    assert parse_files(f"{link}/**").is_private(str(real / "hr" / "a.md"))
+    assert parse_files(f"{link}/hr/*.md").is_private(str(link / "hr" / "a.md"))
+    assert not parse_files(f"{link}/hr/*.md").is_private(str(real / "hr" / "a.txt"))
+
+
+def test_i1_resolved_prefix_with_wildcard_characters_is_literal(tmp_path):
+    real = tmp_path / "a*b"
+    real.mkdir()
+    (tmp_path / "axb").mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    r = parse_files(f"{link}/*.md")
+    assert r.is_private(str(real / "x.md"))
+    assert not r.is_private(str(tmp_path / "axb" / "x.md"))
+
+
+def test_i1_pattern_round_trips_through_json(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    r = parse_files(f"{link}/*.md")
+    again = PrivateRules.from_json(json.loads(json.dumps(r.to_json())))
+    assert again.is_private(str(real / "a.md"))
+
+
+@pytest.mark.parametrize(
+    "entry,path",
+    [("**/hr", "/hr/a.md"), ("**/*salary*", "/salary.xlsx"), ("**/hr", "/x/hr/a.md")],
+)
+def test_i2_leading_double_star_matches_directly_under_root(entry, path):
+    assert parse_files(entry).is_private(path)
+
+
+@pytest.mark.parametrize("entry", ["/c/**.md", "/c/**salary**", "/c/a**", "**/x**y", "/c/***"])
+def test_i3_misplaced_double_star_is_rejected(entry):
+    with pytest.raises(ConfigError, match=r"\*\*"):
+        parse_files(entry)
+
+
+@pytest.mark.parametrize(
+    "entry,path",
+    [
+        ("/c//hr/*", "/c/hr/a"),
+        ("/c/./hr/*.md", "/c/hr/a.md"),
+        ("//c/hr/*", "/c/hr/a"),
+        ("**//hr", "/x/hr/a"),
+        ("**/./hr", "/x/hr/a"),
+    ],
+)
+def test_i3_empty_and_dot_segments_are_dropped(entry, path):
+    assert parse_files(entry).is_private(path)
+
+
+def test_m1_leading_slashes_in_the_checked_path_collapse():
+    assert parse_files("/c/hr").is_private("//c/hr/a.md")
+    assert parse_files("/c/hr").is_private("///c//hr/./a.md")
+
+
+@pytest.mark.parametrize(
+    "entry", ["/c/a\nb", "/c/a\x00b", "/c/a\x07b", "/c/a\u2028b", "/c/a\ud800b"]
+)
+def test_m2_control_characters_are_rejected(entry):
+    with pytest.raises(ConfigError):
+        PrivateRules.parse(yaml.safe_dump({"private": {"files": [entry]}}, allow_unicode=True))
+    with pytest.raises(ConfigError):
+        PrivateRules.parse('private: {files: ["/c/a\\0b"]}')
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"files": {"entry": "/a"}, "drive": []},
+        {"files": [{"entry": "/a", "literals": "/a", "patterns": []}], "drive": []},
+        {"files": [{"entry": "/a", "literals": ["/a"], "patterns": []}], "drive": "x"},
+        {"files": [{"entry": "/a", "literals": ["/a"], "patterns": []}], "drive": [1]},
+        {"files": [{"entry": "/a", "literals": ["/a"], "patterns": []}], "drive": [""]},
+        {"files": [{"entry": "a", "literals": ["/a"], "patterns": []}], "drive": []},
+        {"files": [{"entry": "/a", "literals": ["a"], "patterns": []}], "drive": []},
+        {"files": [{"entry": "/A", "literals": ["/A"], "patterns": []}], "drive": []},
+        {"files": [{"entry": "/a/../b", "literals": ["/b"], "patterns": []}], "drive": []},
+        {"files": [{"entry": "/a*", "literals": [], "patterns": "x"}], "drive": []},
+        {"files": [{"entry": "/a*", "literals": [], "patterns": [{"prefix": "/a"}]}], "drive": []},
+        {
+            "files": [
+                {"entry": "/a*", "literals": [], "patterns": [{"prefix": "a", "rest": "/*"}]}
+            ],
+            "drive": [],
+        },
+        {
+            "files": [{"entry": "/a*", "literals": [], "patterns": [{"prefix": "", "rest": "*"}]}],
+            "drive": [],
+        },
+        {
+            "files": [
+                {"entry": "/a*", "literals": ["/a"], "patterns": [{"prefix": "", "rest": "/a*"}]}
+            ],
+            "drive": [],
+        },
+        {"files": "x", "drive": []},
+        [],
+    ],
+)
+def test_m3_from_json_rejects_malformed_bodies(body):
+    with pytest.raises(ConfigError):
+        PrivateRules.from_json(body)
+
+
+def test_m4_example_documents_quotes_and_question_mark():
+    text = (Path(__file__).resolve().parents[2] / "config" / "private.yaml.example").read_text()
+    assert "quote" in text.lower() and "#" in text
+    assert "?" in text and "ß" in text
+
+
+def test_m5_macos_data_volume_prefix_is_equivalent():
+    assert parse_files("/Users/x/hr").is_private("/System/Volumes/Data/Users/x/hr/a.md")
+    assert parse_files("/System/Volumes/Data/Users/x/hr").is_private("/Users/x/hr/a.md")
+    assert parse_files("/System/Volumes/Data/Users/x/*.md").is_private("/Users/x/a.md")
+    assert parse_files("/Users/x/*.md").is_private("/System/Volumes/Data/Users/x/a.md")
+    assert not parse_files("/Users/x/hr").is_private("/System/Volumes/Data/Users/y/hr/a.md")
+    assert not parse_files("/Users/x/hr").is_private("/System/Volumes/Database/Users/x/hr/a.md")
