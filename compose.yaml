@@ -1,0 +1,43 @@
+# Both ports bind to 127.0.0.1 only. OpenSearch security is disabled because of that.
+# KB_PG_PORT / KB_OS_PORT (in .env) change the host ports if the defaults are taken.
+services:
+  postgres:
+    image: postgres:17.12
+    environment:
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: kb
+      POSTGRES_DB: kb
+    ports:
+      - "127.0.0.1:${KB_PG_PORT:-5432}:5432"
+    volumes:
+      - kb_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kb -d kb"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      # Docker Desktop may have as little as 2 GB of memory, so the heap is 512 MB.
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+      # The host disk is nearly full; at 95% OpenSearch would make indexes read-only.
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    ports:
+      - "127.0.0.1:${KB_OS_PORT:-9200}:9200"
+    volumes:
+      - kb_os:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  kb_pg:
+  kb_os:

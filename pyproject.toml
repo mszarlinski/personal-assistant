@@ -37,3 +37,4 @@ filterwarnings = ["error"]
 
 [tool.ruff]
 line-length = 100
+exclude = ["docs", ".superpowers"]
