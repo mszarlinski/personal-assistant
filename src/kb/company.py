@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kb.paths import ConfigError, load_yaml, normalise
+from kb.paths import ConfigError, canon, has_control, load_yaml, normalise
 
 _NAME = re.compile(r"[a-z0-9_-]+")
 
@@ -27,10 +27,10 @@ class FileConnection:
         """Principals for a file: the most specific mapped folder wins; no mapping means nobody."""
         if not posixpath.isabs(path) or ".." in path.split("/"):
             return []
-        path = normalise(posixpath.normpath(path))
+        path = normalise(canon(path))
         best, groups = -1, []
         for folder, folder_groups in self.access.items():
-            base = normalise(posixpath.normpath(posixpath.join(self.root, folder)))
+            base = normalise(canon(posixpath.join(self.root, folder)))
             if _under(path, base) and len(base) > best:
                 best, groups = len(base), folder_groups
         return sorted(f"group:{g}" for g in groups)
@@ -66,8 +66,8 @@ def _users(raw: object) -> dict[str, User]:
         name = _name(key, "user name")
         entry = _mapping(entry, f"user {name!r}", {"email", "groups"})
         email = entry["email"]
-        if not isinstance(email, str) or not email.strip():
-            raise ConfigError(f"user {name!r} needs a non-blank email")
+        if not isinstance(email, str) or not email.strip() or has_control(email):
+            raise ConfigError(f"user {name!r} needs a non-blank email without control characters")
         email = email.strip()
         if email.casefold() in emails:
             raise ConfigError(f"users {emails[email.casefold()]!r} and {name!r} share an email")
@@ -79,14 +79,14 @@ def _users(raw: object) -> dict[str, User]:
     return users
 
 
-def _connection(entry: object, known_groups: set[str], resolve_root) -> FileConnection:
+def _connection(entry: object, resolve_root) -> FileConnection:
     if not isinstance(entry, dict):
         raise ConfigError("each file connection must be a mapping")
     name = _name(entry.get("name"), "connection name")
     entry = _mapping(entry, f"connection {name!r}", {"name", "root", "access"})
     root = entry["root"]
-    if not isinstance(root, str) or not root.strip():
-        raise ConfigError(f"connection {name!r} needs a root")
+    if not isinstance(root, str) or not root.strip() or has_control(root):
+        raise ConfigError(f"connection {name!r} needs a root without control characters")
     root = resolve_root(root, name)
     raw_access = entry["access"]
     if not isinstance(raw_access, dict):
@@ -96,6 +96,14 @@ def _connection(entry: object, known_groups: set[str], resolve_root) -> FileConn
         what = f"access folder {folder!r} of connection {name!r}"
         if not isinstance(folder, str) or not folder.strip():
             raise ConfigError(f"{what} must be a non-empty string")
+        if has_control(folder):
+            raise ConfigError(f"{what} contains a control character")
+        if folder != folder.strip():
+            raise ConfigError(f"{what} has leading or trailing spaces")
+        if "*" in folder or "?" in folder:
+            raise ConfigError(
+                f"{what} uses a wildcard; a folder already covers everything beneath it"
+            )
         clean = posixpath.normpath(folder)
         if posixpath.isabs(clean) or clean == ".." or clean.startswith("../"):
             raise ConfigError(f"{what} is outside the root")
@@ -104,17 +112,15 @@ def _connection(entry: object, known_groups: set[str], resolve_root) -> FileConn
         seen.add(normalise(clean))
         if not isinstance(groups, list):
             raise ConfigError(f"groups of {what} must be a list")
-        for g in groups:
-            if _name(g, f"group in {what}") not in known_groups:
-                raise ConfigError(f"group {g!r} in {what} has no users")
-        access[clean] = sorted(set(groups))
+        access[clean] = sorted({_name(g, f"group in {what}") for g in groups})
     return FileConnection(name, root, access)
 
 
 @dataclass
 class Company:
     users: dict[str, User]
-    connections: list[FileConnection] = field(default_factory=list)
+    connections: list[FileConnection]
+    warnings: list[str] = field(default_factory=list, compare=False)  # not stored
 
     @classmethod
     def parse(cls, text: str, base_dir: Path) -> "Company":
@@ -127,7 +133,21 @@ class Company:
                 raise ConfigError(f"root of connection {name!r} is not a folder: {root!r}")
             return path
 
-        return cls._build(load_yaml(text), resolve)
+        company = cls._build(load_yaml(text), resolve)
+        members = {g for u in company.users.values() for g in u.groups}
+        for c in company.connections:
+            for folder, groups in c.access.items():
+                for g in groups:
+                    if g not in members:
+                        company.warnings.append(
+                            f"group {g!r} named by folder {folder!r} of {c.name!r} has no members:"
+                            " nobody sees it"
+                        )
+                if not os.path.isdir(posixpath.join(c.root, folder)):
+                    company.warnings.append(
+                        f"folder {folder!r} of connection {c.name!r} does not exist on disk"
+                    )
+        return company
 
     @classmethod
     def _build(cls, doc: object, resolve_root) -> "Company":
@@ -136,13 +156,12 @@ class Company:
         files = _mapping(doc["connections"], "'connections'", {"files"})["files"]
         if not isinstance(files, list):
             raise ConfigError("'connections.files' must be a list")
-        groups = {g for u in users.values() for g in u.groups}
-        connections = [_connection(e, groups, resolve_root) for e in files]
+        connections = [_connection(e, resolve_root) for e in files]
         for i, a in enumerate(connections):
             for b in connections[:i]:
                 if a.name == b.name:
                     raise ConfigError(f"connection name {a.name!r} is used twice")
-                ra, rb = normalise(a.root), normalise(b.root)
+                ra, rb = normalise(canon(a.root)), normalise(canon(b.root))
                 if _under(ra, rb) or _under(rb, ra):
                     raise ConfigError(f"roots of connections {b.name!r} and {a.name!r} overlap")
         return cls(users, connections)

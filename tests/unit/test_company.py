@@ -79,7 +79,6 @@ def test_json_round_trip(sample):
         (lambda b: b["connections"]["files"][0].update(root="relative"), "docs"),
         (lambda b: b["connections"]["files"][0].update(root="/a/../b"), "docs"),
         (lambda b: b["connections"]["files"][0]["access"].update({"../x": ["everyone"]}), "../x"),
-        (lambda b: b["connections"]["files"][0]["access"].update({"x": ["nobody"]}), "nobody"),
         (lambda b: b.update(users=[]), "users"),
         (lambda b: b["connections"].update(files={}), "files"),
     ],
@@ -123,12 +122,19 @@ def test_from_json_does_not_touch_the_filesystem(sample, monkeypatch):
             "share an email",
         ),
         ({"access": {"/etc": ["everyone"]}}, "outside"),
+        ({"access": {"finance/**": ["finance"]}}, "already covers everything beneath"),
+        ({"access": {"finance/*": ["finance"]}}, "'finance/\\*'"),
+        ({"access": {"fin?nce": ["finance"]}}, "fin\\?nce"),
+        ({"access": {"finance ": ["finance"]}}, "spaces"),
+        ({"access": {" finance": ["finance"]}}, "spaces"),
+        ({"access": {"fin\x07ance": ["finance"]}}, "control"),
+        ({"access": {"a": ["fin\x00"]}}, "must match"),
+        ({"users": {"ana": {"email": "a\x00@x.org", "groups": []}}}, "control"),
+        ({"files": [{"name": "d", "root": "ro\x00ot", "access": {}}]}, "control"),
         ({"access": {"..": ["everyone"]}}, "outside"),
         ({"access": {"../x": ["everyone"]}}, "outside"),
-        ({"access": {"a/..": ["nobody"]}}, "nobody"),
         ({"access": {"a": ["everyone"], "A/": ["everyone"]}}, "twice"),
         ({"access": {"a": "everyone"}}, "must be a list"),
-        ({"access": {"x": ["ghosts"]}}, "ghosts"),
         ({"files": [{"name": "Docs", "root": "root", "access": {}}]}, "Docs"),
         ({"files": [{"name": "d", "root": "missing", "access": {}}]}, "missing"),
         ({"files": [{"name": "d", "root": "root"}]}, "access"),
@@ -186,3 +192,33 @@ def test_example_file_parses(tmp_path):
     assert sorted(company.users) == ["ana", "bruno"]
     assert company.connections[0].root == os.path.realpath(tmp_path / "sample")
     assert company.connections[0].access == {".": ["everyone"], "finance": ["finance"]}
+
+
+def test_group_without_members_is_applied_with_a_warning(tmp_path):
+    users = {"ana": {"email": "ana@example.com", "groups": ["everyone"]}}
+    c = parse(tmp_path, users=users, access={".": ["everyone"], "finance": ["finance"]})
+    assert c.connections[0].access["finance"] == ["finance"]
+    assert any("finance" in w and "no members" in w for w in c.warnings)
+
+
+def test_missing_access_folder_gets_a_warning_naming_it(tmp_path):
+    (tmp_path / "root" / "finance").mkdir(parents=True)
+    c = parse(tmp_path, access={".": ["everyone"], "finance": ["finance"], "fnance": ["finance"]})
+    assert [w for w in c.warnings if "fnance" in w and "does not exist" in w]
+    assert not [w for w in c.warnings if "'finance'" in w and "does not exist" in w]
+
+
+def test_warnings_are_not_stored(tmp_path):
+    c = parse(tmp_path, access={"nope": ["everyone"]})
+    assert c.warnings and "warnings" not in c.to_json()
+    assert Company.from_json(c.to_json()).warnings == []
+
+
+def test_roots_written_through_the_data_volume_overlap(tmp_path):
+    files = [
+        {"name": "a", "root": "root", "access": {}},
+        {"name": "b", "root": "/System/Volumes/Data" + str(tmp_path / "root" / "x"), "access": {}},
+    ]
+    (tmp_path / "root" / "x").mkdir(parents=True)
+    if os.path.isdir("/System/Volumes/Data"):
+        rejects(tmp_path, "overlap", files=files)

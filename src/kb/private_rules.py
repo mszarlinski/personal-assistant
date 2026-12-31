@@ -5,11 +5,10 @@ import glob
 import os
 import posixpath
 import re
-import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from kb.paths import ConfigError, load_yaml, normalise
+from kb.paths import ConfigError, canon, has_control, load_yaml, normalise
 
 _BUILTIN_PATTERNS = (
     ".*",
@@ -33,21 +32,6 @@ def is_builtin_excluded(relative_path: str) -> bool:
     return False
 
 
-_DATA_VOLUME = "/System/Volumes/Data"
-
-
-def _canon(path: str, strip_data_volume: bool = True) -> str:
-    """Collapse repeated slashes and '.' segments; optionally treat the macOS data volume
-    (any letter case) as the root."""
-    path = posixpath.normpath("/" + path.lstrip("/"))
-    head = path[: len(_DATA_VOLUME)].casefold()
-    if strip_data_volume and head == _DATA_VOLUME.casefold():
-        rest = path[len(_DATA_VOLUME) :]
-        if not rest or rest.startswith("/"):
-            path = rest or "/"
-    return path
-
-
 def _ancestors(path: str) -> Iterable[str]:
     """The path and every parent folder of it, down to the root."""
     while True:
@@ -64,7 +48,7 @@ def _is_wild(segment: str) -> bool:
 
 def _forms(path: str) -> set[str]:
     """Normalised literal and resolved forms of a rule path."""
-    return {normalise(_canon(path)), normalise(_canon(os.path.realpath(path)))}
+    return {normalise(canon(path)), normalise(canon(os.path.realpath(path)))}
 
 
 @dataclass(frozen=True)
@@ -96,18 +80,14 @@ class _Rule:
         return match
 
 
-def _bad_char(text: str) -> bool:
-    return any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)
-
-
 def _ambiguous(path: str) -> bool:
-    return not path.startswith("/") or ".." in path.split("/") or _bad_char(path)
+    return not path.startswith("/") or ".." in path.split("/") or has_control(path)
 
 
 def _make_rule(entry: object) -> _Rule:
     if not isinstance(entry, str) or not entry.strip():
         raise ConfigError(f"private entry must be a non-empty string, got {entry!r}")
-    if _bad_char(entry):
+    if has_control(entry):
         raise ConfigError(f"private entry {entry!r} contains a control character")
     if entry != entry.strip():
         raise ConfigError(f"private entry {entry!r} has leading or trailing spaces")
@@ -131,7 +111,7 @@ def _make_rule(entry: object) -> _Rule:
     first = next(i for i, s in enumerate(segments) if _is_wild(s))
     prefix = "/" + "/".join(segments[:first])
     rest = normalise("/" + "/".join(segments[first:]))
-    prefixes = {_canon(prefix)} | {_canon(os.path.realpath(prefix))}
+    prefixes = {canon(prefix)} | {canon(os.path.realpath(prefix))}
     patterns = tuple(sorted((normalise(p).rstrip("/"), rest) for p in prefixes))
     lone = segments == ["**"]
     cleaned = "/".join(segments) if segments[0] == "**" and not lone else "/" + "/".join(segments)
@@ -176,7 +156,7 @@ class PrivateRules:
         forms = {
             f
             for strip in (False, True)
-            for f in _ancestors(normalise(_canon(path, strip_data_volume=strip)))
+            for f in _ancestors(normalise(canon(path, strip_data_volume=strip)))
         }
         return [any(m(f) for f in forms) for m in self._matchers]
 
@@ -228,7 +208,11 @@ class PrivateRules:
             if not isinstance(f, dict):
                 raise bad("each file rule must be a mapping")
             entry = f.get("entry")
-            if not isinstance(entry, str) or not entry.startswith(("/", "**/")) or _bad_char(entry):
+            if (
+                not isinstance(entry, str)
+                or not entry.startswith(("/", "**/"))
+                or has_control(entry)
+            ):
                 raise bad(f"invalid entry {entry!r}")
             if ".." in entry.split("/"):
                 raise bad(f"invalid entry {entry!r}")
@@ -249,11 +233,11 @@ class PrivateRules:
                     f"rule {entry!r} must hold either literals or patterns, matching its form"
                 )
             for lit in literals:
-                if not lit.startswith("/") or normalise(_canon(lit)) != lit:
+                if not lit.startswith("/") or normalise(canon(lit)) != lit:
                     raise bad(f"invalid literal {lit!r} in {entry!r}")
             for prefix, rest in patterns:
                 if (
-                    (prefix and (prefix == "/" or normalise(_canon(prefix)) != prefix))
+                    (prefix and (prefix == "/" or normalise(canon(prefix)) != prefix))
                     or not rest.startswith("/")
                     or normalise(rest) != rest
                     or any(seg in ("", ".", "..") for seg in rest.split("/")[1:])

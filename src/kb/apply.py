@@ -82,15 +82,13 @@ def apply_company(conn: psycopg.Connection, company: Company) -> ApplyResult:
     """Store the config, replace users and memberships, and bring document access up to date."""
     with conn.transaction():
         revision = _store(conn, "company", company.to_json())
-        conn.execute("delete from memberships")
         conn.execute("delete from users")
         for name, user in company.users.items():
             conn.execute("insert into users (id, email) values (%s, %s)", (name, user.email))
             for group in user.groups:
                 conn.execute("insert into memberships values (%s, %s)", (name, group))
-        names = [c.name for c in company.connections]
-        conn.execute("delete from connections where name <> all(%s)", (names,))
         by_name = {c.name: c for c in company.connections}
+        conn.execute("delete from connections where name <> all(%s)", (list(by_name),))
         rows = conn.execute(
             "select id, connection, source_id, access from documents"
             " where state <> 'purged' order by id for update"

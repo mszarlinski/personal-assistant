@@ -259,3 +259,18 @@ def test_lock_true_reads_wait_for_a_writer_and_plain_reads_do_not(empty_db, conn
         with pytest.raises(psycopg.errors.LockNotAvailable):
             load_private(conn, lock=True)
         conn.rollback()
+
+
+def test_removing_the_last_member_of_a_group_is_applied(conn, tmp_path):
+    both = {"ana": {"email": "ana@example.com", "groups": ["everyone", "finance"]}}
+    ana = {"ana": {"email": "ana@example.com", "groups": ["everyone"]}}
+    access = {".": ["everyone"], "finance": ["finance"]}
+    doc = add_document(conn, "docs", str(tmp_path.resolve() / "docs" / "finance" / "a.md"))
+    apply_company(conn, company(tmp_path, access, users=both))
+    assert get(conn, doc)["access"] == ["group:finance"]
+    updated = company(tmp_path, access, users=ana)
+    assert updated.warnings
+    apply_company(conn, updated)
+    assert get(conn, doc)["access"] == ["group:finance"]
+    groups = conn.execute("select group_id from memberships").fetchall()
+    assert [g["group_id"] for g in groups] == ["everyone"]

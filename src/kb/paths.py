@@ -1,5 +1,6 @@
 """Path normalisation and strict YAML loading shared by the private rules and company config."""
 
+import posixpath
 import unicodedata
 
 import yaml
@@ -12,6 +13,26 @@ class ConfigError(Exception):
 def normalise(path: str) -> str:
     """NFC, casefold, NFC: the form in which every path and pattern is compared."""
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", path).casefold())
+
+
+def has_control(text: str) -> bool:
+    """True if the text holds a control, surrogate or line/paragraph separator character."""
+    return any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)
+
+
+_DATA_VOLUME = "/System/Volumes/Data"
+
+
+def canon(path: str, strip_data_volume: bool = True) -> str:
+    """Collapse repeated slashes and '.' segments; optionally treat the macOS data volume
+    (any letter case) as the root."""
+    path = posixpath.normpath("/" + path.lstrip("/"))
+    head = path[: len(_DATA_VOLUME)].casefold()
+    if strip_data_volume and head == _DATA_VOLUME.casefold():
+        rest = path[len(_DATA_VOLUME) :]
+        if not rest or rest.startswith("/"):
+            path = rest or "/"
+    return path
 
 
 class _StrictLoader(yaml.SafeLoader):
