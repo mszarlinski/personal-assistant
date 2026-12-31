@@ -11,7 +11,9 @@ from kb.jobs import Job, enqueue
 
 INDEX_LOCK = 0x6B62_6978  # advisory lock key: projections share it, a rebuild takes it alone
 MAX_BATCH_BYTES = 2 * 1024 * 1024
-# Generous, because a write that we gave up on can still be carried out by OpenSearch later.
+# Generous, because OpenSearch can still carry out a write that we gave up on. If a purge has run
+# by then, versions don't stop that write: the purged text is back in the index. Search's check
+# against Postgres still hides it, and a rebuild removes it.
 TIMEOUT = 120
 
 INDEX_BODY = {
@@ -87,12 +89,13 @@ def _project(conn: psycopg.Connection, os_client: OpenSearch, index: str, doc: U
     # The delete only finds chunks that are visible to search, so make earlier writes visible.
     _refresh(os_client, index)
     result = os_client.delete_by_query(
-        index=index, body={"query": {"bool": {"filter": outdated}}}, request_timeout=TIMEOUT
+        index=index,
+        body={"query": {"bool": {"filter": outdated}}},
+        refresh=True,  # deleted text stays searchable until the next refresh
+        request_timeout=TIMEOUT,
     )
     if result["failures"] or result["version_conflicts"] or result["timed_out"]:
         raise ProjectionError(f"{doc}: old chunks were not all deleted")
-    if result["deleted"]:
-        _refresh(os_client, index)  # deleted text stays searchable until the next refresh
 
 
 def _write_chunks(
