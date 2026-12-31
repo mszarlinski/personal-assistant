@@ -320,6 +320,11 @@ def test_title_match_ranks_above_body_match(world):
     world.index("a.md", "budget budget budget", title="Notes")
     world.index("b.md", "nothing in particular", title="Budget")
     assert titles(world.search("ana", "budget")) == ["Budget", "Notes"]
+    # Also when the word is common in titles and rare in texts.
+    for i in range(8):
+        world.index(f"plan{i}.md", "nothing in particular", title="invoice plan")
+    world.index("note.md", "invoice", title="note")
+    assert titles(world.search("ana", "invoice")) == ["invoice plan"] * 8 + ["note"]
 
 
 def test_limit(world):

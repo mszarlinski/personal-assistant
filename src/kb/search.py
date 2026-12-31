@@ -119,10 +119,15 @@ def _candidates(
     """One page of (document ID, ordinal of its best chunk), best match first."""
     # The score uses word counts from the whole index, so the order of results can hint that hidden
     # documents use a word. This is an accepted limit, described in the design.
+    matches = {
+        "query": query,
+        "fields": ["title^2", "text"],
+        "type": "cross_fields",  # share word counts, so a word common in titles still counts there
+    }
     body = {
         "query": {
             "bool": {
-                "must": {"multi_match": {"query": query, "fields": ["title^2", "text"]}},
+                "must": {"multi_match": matches},
                 "filter": {"terms": {"access": principals}},
             }
         },
