@@ -16,6 +16,7 @@ A web page for choosing what is indexed, seeing what the workers are doing, and 
 - Who may use it. Choosing folders changes what everyone can find, so it needs an administrator role; tokens identify only ordinary users today.
 - Adding a folder must also set who can see it, and show what would be indexed and skipped before anything is read.
 - Whether the config files or the dashboard are the source of truth once both can change the same settings.
+- Whether the dashboard's own buttons and messages are in English, Polish or both.
 - How it shows failures without revealing the names of private files.
 
 **Builds on:** the company config and preview from step 1, chat (step 3), Drive (step 4) and the metrics from the operations step.
@@ -27,6 +28,8 @@ A web page for choosing what is indexed, seeing what the workers are doing, and 
 What the example command needs behind the chat interface. It is a separate feature because chat, as designed, answers from the few best-matching passages, while a summary of all invoices must read every one.
 
 **Decided:** the invoices are mostly digital PDFs, so the first version reads PDF text (step 2) and doesn't need text recognition for scans, which stays a non-goal.
+
+**Languages:** English and Polish, for commands and invoices alike. That includes Polish number and date formats such as `1 234,56 zł` and `31.12.2026`.
 
 **To settle in the design**
 

@@ -134,6 +134,16 @@ Parse with an existing library, split into chunks, embed, index. Formats: Markdo
 
 Embeddings are computed by a local model behind an interface, so building the index sends nothing to a third party **[proposed]**. Each index records its model and chunking settings. Changing either rebuilds the index from Postgres with search offline, which is acceptable here.
 
+### Languages
+
+English and Polish must both be supported, in documents, searches and chat **[agreed]**. The details are **[proposed]**.
+
+- **Accents are optional** when searching: `zazolc` finds `zażółć`. This is part of step 1.
+- **Word forms match** in both languages: a search for `faktura` also finds `faktury` and `fakturze`, and `invoice` finds `invoices`. Step 2 adds this to keyword search, keeping exact matches ranked first. Polish needs an OpenSearch plugin, so the image is built locally.
+- **The embedding model must be multilingual**, so a question in one language can find a document in the other.
+- **Chat answers in the language of the question**, whatever the language of the sources. Citations show the original text.
+- **The chat model is chosen on both languages.** Small models are often weaker in Polish, so its scores are reported separately and a model that fails in Polish isn't chosen.
+
 ### Identity and permissions
 
 A config file defines one company's users and groups **[agreed: one company, simulated]**. It loads through a directory interface that a real Workspace directory could implement later.
@@ -203,6 +213,7 @@ Structured logs and metrics cover sync lag, job failures, index lag, search and 
 
 - About 50 handbook questions with known relevant documents, committed to the repo.
 - About 15 questions on the owner's files, kept out of version control.
+- At least a third of the handbook questions are in Polish, some of them about Polish documents and some about English ones. The handbook is in English, so Polish test documents are added. Scores are reported per language **[proposed]**.
 - Questions cover exact terms, paraphrases, near-duplicates, stale pages, and questions with no answer available to that user.
 - Metrics: recall@10, MRR and nDCG@10, reported separately for the handbook and the owner's files.
 - Keyword-only, vector-only and hybrid are compared, so hybrid has to earn its place.
