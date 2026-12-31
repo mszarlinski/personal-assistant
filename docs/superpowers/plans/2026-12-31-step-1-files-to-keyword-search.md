@@ -40,6 +40,17 @@ Rules for the implementing agent:
 
 `scripts/accept N` prints one line per ID, `PASS` or `FAIL` with the assertion message, then a summary. It exits 0 only if everything passed and nothing was skipped.
 
+## Changes made during implementation
+
+These override the task text below.
+
+- **OpenSearch heap** is 512 MB, not 1 GB, to fit small Docker installations.
+- **Purges first:** `claim(conn, 'project')` takes jobs of purged documents before any others, so a large import can't delay a purge.
+- **`jobs.enqueue`** is created in Task 3 and is the only place that inserts jobs.
+- **Private patterns** are resolved to real paths too, not only plain entries. Duplicate YAML keys and patterns that can't work as written are rejected.
+- **A group with no members** gives a warning, not an error, so removing someone from a group always takes effect. An access folder that doesn't exist also gives a warning. Task 10's commands print these warnings.
+- **Finish:** after Task 10 come a full review, a simplification pass with the locked acceptance tests unchanged, and a second full review. The step ends as a pull request.
+
 ## Deferred, on purpose
 
 | Item | Step |
