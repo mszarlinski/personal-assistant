@@ -12,6 +12,7 @@ from service_guard import ServiceMismatch, verify_ports
 from kb.db import connect, migrate
 from kb.settings import Settings
 
+
 def _load_dotenv() -> None:
     env = Path(__file__).resolve().parents[1] / ".env"
     if env.is_file():
