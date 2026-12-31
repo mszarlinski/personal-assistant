@@ -31,7 +31,7 @@ class FilesystemConnector:
         self._rules = rules
 
     def list_items(self) -> Listing:
-        root = self._real_root()
+        root = self._unmoved_root()
         if self._rules.is_private(root):
             return Listing([], [], 1)
         identity = _root_identity(root)
@@ -72,7 +72,7 @@ class FilesystemConnector:
     def fetch(self, source_id: str) -> bytes:
         if self._rules.is_private(source_id):
             raise ItemPrivate("the item is private")
-        root = self._real_root()
+        root = self._unmoved_root()
         prefix = _nfc(root).rstrip("/") + "/"
         if not source_id.startswith(prefix):
             raise ItemGone("the item is outside the root folder")
@@ -81,7 +81,7 @@ class FilesystemConnector:
             raise ItemPrivate("the item is always excluded")
         identity = _root_identity(root)
         try:
-            return _read(_find(root, relative))
+            return _read(os.path.join(root, relative))
         except OSError as e:
             if _root_identity(root) != identity:
                 raise RetryLater("the root folder changed during the read") from None
@@ -91,11 +91,16 @@ class FilesystemConnector:
                 raise ItemUnreadable("permission denied") from None
             raise RetryLater("the item could not be read") from None
 
-    def _real_root(self) -> str:
+    def _unmoved_root(self) -> str:
+        """The stored root, or RetryLater if it's missing or now leads through a symlink.
+
+        The stored private rules name the old location, so a new one must never be followed.
+        """
         try:
-            return os.path.realpath(self._connection.root, strict=True)
+            _require_real(self._connection.root)
         except OSError:
             raise RetryLater("the root folder is not available") from None
+        return self._connection.root
 
     def _item(self, path: str, filename: str, st: os.stat_result) -> Item:
         return Item(
@@ -122,13 +127,18 @@ def _root_identity(root: str) -> tuple[int, int]:
         raise RetryLater("the root folder is not available") from None
 
 
+def _require_real(path: str) -> None:
+    if os.path.realpath(path, strict=True) != path:
+        raise FileNotFoundError(errno.ENOENT, "not a real path")
+
+
 @contextmanager
 def _opened(path: str, flags: int = 0) -> Iterator[int]:
-    """Open a real path and confirm it still leads, without symlinks, to what was opened."""
+    """Open a path that has no symlinks, and confirm it still leads to what was opened."""
+    _require_real(path)  # first, so that nothing is ever opened through a symlink
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | flags)
     try:
-        if os.path.realpath(path, strict=True) != path:
-            raise FileNotFoundError(errno.ENOENT, "a parent folder became a symlink")
+        _require_real(path)
         if not os.path.samestat(os.fstat(fd), os.lstat(path)):
             raise OSError("replaced while being opened")
         yield fd
@@ -146,22 +156,6 @@ def _names(fd: int) -> dict[str, str]:
             continue
         names.setdefault(_nfc(name), name)
     return names
-
-
-def _find(root: str, relative: str) -> str:
-    """The path on disk of a listed name.
-
-    Each part must be spelled as in its folder's listing, so an alias that only the filesystem
-    treats as equal can't slip past the private rules, which were checked on this spelling.
-    """
-    path = root
-    for name in relative.split("/"):
-        with _opened(path, os.O_DIRECTORY) as fd:
-            on_disk = _names(fd).get(name)
-        if on_disk is None:
-            raise FileNotFoundError(errno.ENOENT, "not in the folder's listing")
-        path = os.path.join(path, on_disk)
-    return path
 
 
 def _read(path: str) -> bytes:

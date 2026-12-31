@@ -257,6 +257,33 @@ def test_root_that_vanishes_during_the_scan_is_an_error(tree, monkeypatch):
         tree.connector().list_items()
 
 
+@pytest.mark.parametrize("swapped", ["docs", "parent"])
+def test_root_that_became_a_symlink_is_an_error(tmp_path, monkeypatch, swapped):
+    base = tmp_path.resolve()
+    root = base / "parent" / "docs"
+    (root / "hr").mkdir(parents=True)
+    (root / "hr" / "pay.md").write_bytes(b"secret")
+    (root / "a.md").write_bytes(b"x")
+    rules = PrivateRules.parse(json.dumps({"private": {"files": [str(root / "hr")]}}))
+    rules = PrivateRules.from_json(json.loads(json.dumps(rules.to_json())))
+    connector = FilesystemConnector(FileConnection("docs", str(root), {".": ["staff"]}), rules)
+
+    old = root if swapped == "docs" else root.parent
+    moved = base / "moved"
+    old.rename(moved)
+    old.symlink_to(moved)
+    real_root = root.resolve()
+    opened = spy_on_os_open(monkeypatch)
+    with pytest.raises(RetryLater):
+        connector.list_items()
+    for path in (root / "a.md", real_root / "a.md", real_root / "hr" / "pay.md"):
+        with pytest.raises(RetryLater):
+            connector.fetch(str(path))
+    with pytest.raises(ItemPrivate):
+        connector.fetch(str(root / "hr" / "pay.md"))
+    assert opened == []
+
+
 def test_unreadable_subfolder_is_reported(tree):
     tree.chmod("locked", 0)
     listing = tree.connector().list_items()
@@ -355,10 +382,29 @@ def test_missing_folder_outside_and_non_file_are_gone(tree):
             tree.connector().fetch(path)
 
 
-def test_only_the_listed_spelling_of_a_path_is_fetched(tree):
-    for alias in (tree.path("A.MD"), f"{tree.root}//a.md", tree.path("a.md") + "/"):
+def test_only_the_letter_case_of_a_path_may_differ(tree):
+    if os.path.exists(tree.path("A.MD")):  # harmless: rules and access ignore case
+        assert tree.connector().fetch(tree.path("A.MD")) == b"text"
+    for alias in (f"{tree.root}//a.md", tree.path("a.md") + "/"):
         with pytest.raises(ItemGone):
             tree.connector().fetch(alias)
+
+
+def test_other_letter_case_of_a_private_path_is_private_and_never_opened(tree, monkeypatch):
+    opened = spy_on_os_open(monkeypatch)
+    for rule in ("**/hr", tree.path("hr/pay.md")):
+        for alias in ("HR/pay.md", "hr/PAY.MD"):
+            with pytest.raises(ItemPrivate):
+                tree.connector(private=[rule]).fetch(tree.path(alias))
+    assert opened == []
+
+
+def test_nothing_is_opened_through_a_symlinked_folder(tree, monkeypatch):
+    tree.path_obj("alias").symlink_to(tree.path("hr"))
+    opened = spy_on_os_open(monkeypatch)
+    with pytest.raises(ItemGone):
+        tree.connector(private=["**/hr"]).fetch(tree.path("alias/pay.md"))
+    assert not any("pay.md" in p for p in opened)
 
 
 def test_ambiguous_paths_are_private_and_never_opened(tree, monkeypatch):
@@ -387,21 +433,14 @@ def test_missing_root_is_not_a_missing_item(tree):
         tree.connector().fetch(tree.path("a.md"))
 
 
-def test_root_that_vanishes_during_fetch_is_not_a_missing_item(tree, monkeypatch):
-    after_open(monkeypatch, tree.path("sub"), lambda: tree.root.rename(tree.root.with_name("away")))
-    with pytest.raises(RetryLater):
-        tree.connector().fetch(tree.path("sub/b.md"))
-
-
-def test_root_replaced_by_an_empty_folder_during_fetch_is_not_a_missing_item(tree, monkeypatch):
-    real = os.listdir
-
-    def unmounting(folder):
+@pytest.mark.parametrize("replaced", [False, True])
+def test_root_that_goes_away_during_fetch_is_not_a_missing_item(tree, monkeypatch, replaced):
+    def unmount():
         tree.root.rename(tree.root.with_name("away"))
-        tree.root.mkdir()
-        return [n for n in real(folder) if n != "a.md"]
+        if replaced:
+            tree.root.mkdir()
 
-    monkeypatch.setattr(os, "listdir", unmounting)
+    after_open(monkeypatch, tree.path("a.md"), unmount)
     with pytest.raises(RetryLater):
         tree.connector().fetch(tree.path("a.md"))
 
