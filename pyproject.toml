@@ -38,3 +38,7 @@ filterwarnings = ["error"]
 [tool.ruff]
 line-length = 100
 exclude = ["docs", ".superpowers"]
+
+# The locked task 2 acceptance file was sorted before src/kb existed; it cannot be edited now.
+[tool.ruff.lint.per-file-ignores]
+"tests/acceptance/test_task_02.py" = ["I001"]

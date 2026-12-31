@@ -1,0 +1,11 @@
+# Files and folders that must never be indexed or shown. Private always wins.
+# Each entry starts with /, ~/ or **/ . A folder protects everything beneath it.
+# * stays within one folder name, ** crosses folders. Matching ignores case.
+# Hidden files and key files are always excluded, whatever is listed here.
+private:
+  files:
+    - ~/Documents/personal
+    - /srv/company/hr
+    - "**/*salary*"
+    - "**/*.secret.md"
+  drive: []   # accepted now, enforced in a later step
