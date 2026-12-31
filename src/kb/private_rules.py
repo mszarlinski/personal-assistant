@@ -36,11 +36,15 @@ def is_builtin_excluded(relative_path: str) -> bool:
 _DATA_VOLUME = "/System/Volumes/Data"
 
 
-def _canon(path: str) -> str:
-    """Collapse repeated slashes and '.' segments; treat the macOS data volume as the root."""
+def _canon(path: str, strip_data_volume: bool = True) -> str:
+    """Collapse repeated slashes and '.' segments; optionally treat the macOS data volume
+    (any letter case) as the root."""
     path = posixpath.normpath("/" + path.lstrip("/"))
-    if path == _DATA_VOLUME or path.startswith(_DATA_VOLUME + "/"):
-        path = path[len(_DATA_VOLUME) :] or "/"
+    head = path[: len(_DATA_VOLUME)].casefold()
+    if strip_data_volume and head == _DATA_VOLUME.casefold():
+        rest = path[len(_DATA_VOLUME) :]
+        if not rest or rest.startswith("/"):
+            path = rest or "/"
     return path
 
 
@@ -96,6 +100,10 @@ def _bad_char(text: str) -> bool:
     return any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)
 
 
+def _ambiguous(path: str) -> bool:
+    return not path.startswith("/") or ".." in path.split("/") or _bad_char(path)
+
+
 def _make_rule(entry: object) -> _Rule:
     if not isinstance(entry, str) or not entry.strip():
         raise ConfigError(f"private entry must be a non-empty string, got {entry!r}")
@@ -125,7 +133,8 @@ def _make_rule(entry: object) -> _Rule:
     rest = normalise("/" + "/".join(segments[first:]))
     prefixes = {_canon(prefix)} | {_canon(os.path.realpath(prefix))}
     patterns = tuple(sorted((normalise(p).rstrip("/"), rest) for p in prefixes))
-    cleaned = "/".join(segments) if segments[0] == "**" else "/" + "/".join(segments)
+    lone = segments == ["**"]
+    cleaned = "/".join(segments) if segments[0] == "**" and not lone else "/" + "/".join(segments)
     return _Rule(cleaned, (), patterns)
 
 
@@ -160,9 +169,15 @@ class PrivateRules:
         return cls([_make_rule(e) for e in entries], _drive(body.get("drive", [])))
 
     def _hits(self, path: str) -> list[bool]:
-        if not path.startswith("/") or ".." in path.split("/") or _bad_char(path):
-            return [True] * len(self._rules)  # ambiguous: treat as private
-        forms = list(_ancestors(normalise(_canon(path))))
+        if _ambiguous(path):
+            return [True] * len(self._rules)
+        # Rules above the data volume (/System) must cover paths beneath it, and rules written
+        # without the prefix must cover paths with it: check both spellings.
+        forms = {
+            f
+            for strip in (False, True)
+            for f in _ancestors(normalise(_canon(path, strip_data_volume=strip)))
+        }
         return [any(m(f) for f in forms) for m in self._matchers]
 
     def is_private(self, path: str) -> bool:
@@ -171,6 +186,8 @@ class PrivateRules:
         Callers must pass a real, absolute path: symlinks are not resolved here. A relative
         path, or one containing '..' or a control character, is ambiguous and counts as private.
         """
+        if _ambiguous(path):
+            return True
         return any(self._hits(path))
 
     def unmatched(self, paths: Iterable[str]) -> list[str]:
@@ -232,15 +249,14 @@ class PrivateRules:
                     f"rule {entry!r} must hold either literals or patterns, matching its form"
                 )
             for lit in literals:
-                if not lit.startswith("/") or normalise(lit) != lit:
+                if not lit.startswith("/") or normalise(_canon(lit)) != lit:
                     raise bad(f"invalid literal {lit!r} in {entry!r}")
             for prefix, rest in patterns:
                 if (
-                    (prefix and not prefix.startswith("/"))
-                    or prefix.endswith("/")
+                    (prefix and (prefix == "/" or normalise(_canon(prefix)) != prefix))
                     or not rest.startswith("/")
-                    or normalise(prefix) != prefix
                     or normalise(rest) != rest
+                    or any(seg in ("", ".", "..") for seg in rest.split("/")[1:])
                 ):
                     raise bad(f"invalid pattern in {entry!r}")
             rules.append(_Rule(entry, tuple(literals), tuple(patterns)))

@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from kb.paths import ConfigError, normalise
 from kb.private_rules import PrivateRules, is_builtin_excluded
@@ -332,3 +334,133 @@ def test_m5_macos_data_volume_prefix_is_equivalent():
     assert parse_files("/Users/x/*.md").is_private("/System/Volumes/Data/Users/x/a.md")
     assert not parse_files("/Users/x/hr").is_private("/System/Volumes/Data/Users/y/hr/a.md")
     assert not parse_files("/Users/x/hr").is_private("/System/Volumes/Database/Users/x/hr/a.md")
+
+
+# ---- fix round 2 ----
+
+SAMPLES = [
+    "/",
+    "/a",
+    "/hr",
+    "/hr/a.md",
+    "/x/hr/a.md",
+    "/a/b/c.md",
+    "/c/a.md",
+    "/salary.xlsx",
+    "/A/[b]/c",
+    "/x/[b]/c",
+    "/System/Volumes/Data/a/b",
+    "/Users/x/a",
+    "rel/a.md",
+    "/c/../d",
+]
+
+
+def _agree(entry, extra=()):
+    r = parse_files(entry)
+    again = PrivateRules.from_json(json.loads(json.dumps(r.to_json())))
+    for p in [*SAMPLES, *extra]:
+        assert again.is_private(p) is r.is_private(p), (entry, p)
+    assert again.to_json() == r.to_json()
+    assert again.unmatched(SAMPLES) == r.unmatched(SAMPLES)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["/", "/**", "**/", "**/.", "**//", "/*", "**/x", "**/hr", "/hr", "/c/[b]", "/A/[b]/*", "/*/c"],
+)
+def test_b1_every_accepted_entry_round_trips(entry):
+    _agree(entry)
+
+
+def test_b1_everything_private_survives_storage():
+    r = parse_files("/**")
+    again = PrivateRules.from_json(r.to_json())
+    assert again.is_private("/any/where.md")
+
+
+def test_b1_symlink_pattern_round_trips(tmp_path):
+    real = tmp_path / "real"
+    (real / "[b]").mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    _agree(f"{link}/*.md", [str(real / "a.md"), str(link / "a.md")])
+    _agree(f"{link}/[b]", [str(real / "[b]" / "a.md")])
+    _agree(str(link), [str(real / "a.md")])
+
+
+_SEGMENTS = ["", ".", "**", "*", "?", "a", "A", "hr", "[b]", "x*y", "*.md", "Zaz\u0307"]
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    start=st.sampled_from(["/", "**/", "//", "~/", "", "/System/Volumes/Data/"]),
+    segments=st.lists(st.sampled_from(_SEGMENTS), max_size=5),
+    slash=st.sampled_from(["", "/"]),
+)
+def test_b1_any_accepted_entry_reloads_and_agrees(start, segments, slash):
+    entry = start + "/".join(segments) + slash
+    try:
+        parse_files(entry)
+    except ConfigError:
+        return
+    _agree(entry, [os.path.expanduser("~") + "/a/b.md"])
+
+
+@pytest.mark.parametrize("path", ["rel/a.md", "/c/../d", "", "/c/a\nb", "/c/a\x00b", "x"])
+def test_b2_ambiguous_paths_are_private_with_no_rules(path):
+    assert rules().is_private(path)
+    assert rules("/zzz").is_private(path)
+
+
+@pytest.mark.parametrize(
+    "entry,path",
+    [
+        ("/System", "/System/Volumes/Data/Users/x/a.md"),
+        ("/System/Volumes", "/System/Volumes/Data/Users/x/a.md"),
+        ("/System/**", "/System/Volumes/Data/Users/x/a.md"),
+        ("/Users/x", "/system/volumes/DATA/Users/x/a.md"),
+        ("/System/Volumes/Data/Users/x", "/SYSTEM/VOLUMES/data/users/X/a.md"),
+        ("/system/volumes/data/Users/x/*.md", "/Users/x/a.md"),
+    ],
+)
+def test_b3_data_volume_is_case_insensitive_and_keeps_rules_above_it(entry, path):
+    assert parse_files(entry).is_private(path)
+
+
+def _body(**over):
+    rule = {"entry": "/c/hr", "literals": ["/c/hr"], "patterns": []}
+    rule.update(over)
+    return {"files": [rule], "drive": []}
+
+
+def _pbody(**over):
+    rule = {"entry": "/c/*", "literals": [], "patterns": [{"prefix": "/c", "rest": "/*"}]}
+    rule.update(over)
+    return {"files": [rule], "drive": []}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _body(literals=["/c/hr/"]),
+        _body(literals=["/c//hr"]),
+        _body(literals=["/c/./hr"]),
+        _body(literals=["/System/Volumes/Data/c/hr"]),
+        _body(literals=["/c/hr/", "/c/hr"]),
+        _pbody(patterns=[{"prefix": "/c/", "rest": "/*"}]),
+        _pbody(patterns=[{"prefix": "/c//d", "rest": "/*"}]),
+        _pbody(patterns=[{"prefix": "/c", "rest": "//*"}]),
+        _pbody(patterns=[{"prefix": "/c", "rest": "/./*"}]),
+        _pbody(patterns=[{"prefix": "/c", "rest": "/*/"}]),
+        _pbody(patterns=[{"prefix": "/", "rest": "/*"}]),
+    ],
+)
+def test_b4_from_json_rejects_unclean_forms(body):
+    with pytest.raises(ConfigError):
+        PrivateRules.from_json(body)
+
+
+def test_b4_example_explains_links():
+    text = (Path(__file__).resolve().parents[2] / "config" / "private.yaml.example").read_text()
+    assert "link" in text.lower()

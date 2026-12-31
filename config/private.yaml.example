@@ -3,6 +3,8 @@
 # * stays within one folder name, ** crosses folders. Matching ignores case.
 # Put quotes around any path containing " #": YAML treats the rest of the line as a comment.
 # ? matches one ordinary character; it may not match letters such as ß, so prefer *.
+# To protect the target of a linked folder, name the link exactly: a wildcard that matches the
+# link's name does not protect its target.
 # Hidden files and key files are always excluded, whatever is listed here.
 private:
   files:
