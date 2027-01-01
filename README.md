@@ -190,7 +190,7 @@ Early versions let OpenSearch keep the text of searches in indexes named `top_qu
 curl -X DELETE "http://127.0.0.1:9200/top_queries-*"
 ```
 
-Then run `uv run kb init`, and rebuild the index if the update changed it.
+Then run `uv run kb init` and `uv run kb company apply`, restart the worker and the API, and rebuild the index if the update changed it.
 
 ## Development
 
