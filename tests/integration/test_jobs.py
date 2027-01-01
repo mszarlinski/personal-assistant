@@ -242,17 +242,6 @@ def test_requeue_running_keeps_one_of_two_running_jobs(conn, add):
     assert jobs(conn, "ingest") == [doc] and jobs(conn, "ingest", "running") == []
 
 
-def test_requeue_running_can_be_limited_to_one_kind(conn, add):
-    doc = add("a")
-    for kind in ("ingest", "project"):
-        queue(conn, kind, doc)
-        claim(conn, kind)
-    assert requeue_running(conn, "project") == 1
-    assert jobs(conn, "project") == [doc] and jobs(conn, "ingest", "running") == [doc]
-    assert requeue_running(conn) == 1
-    assert jobs(conn, "ingest") == [doc]
-
-
 def test_requeue_running_commits_each_job(conn, settings, add):
     """Holding several queued jobs at once could deadlock with an apply queueing the same ones."""
     docs = [add("a"), add("b")]

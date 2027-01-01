@@ -76,17 +76,13 @@ def retry(conn: psycopg.Connection, job: Job, reason: str) -> None:
     _back_to_queue(conn, job.id, attempts, reason, delay)
 
 
-def requeue_running(conn: psycopg.Connection, kind: str | None = None) -> int:
-    """Queue the jobs, of one kind or all, that a dead worker or lane left running.
+def requeue_running(conn: psycopg.Connection) -> int:
+    """Queue the jobs that a dead worker or lane left running.
 
     Only safe while nothing is working on those jobs. Commits after each one: holding several
     could deadlock with an apply that queues the same ones in another order.
     """
-    rows = conn.execute(
-        "select id from jobs where state = 'running' and (%(kind)s::text is null or kind = %(kind)s)"
-        " order by id",
-        {"kind": kind},
-    ).fetchall()
+    rows = conn.execute("select id from jobs where state = 'running' order by id").fetchall()
     conn.commit()
     for row in rows:
         _back_to_queue(conn, row["id"])
