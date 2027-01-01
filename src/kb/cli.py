@@ -5,9 +5,9 @@ import os
 import signal
 import socket
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager
+from contextlib import closing
 from pathlib import PurePath
 
 import httpx
@@ -28,7 +28,7 @@ from kb.db import connect, migrate
 from kb.paths import ConfigError, has_control
 from kb.private_rules import PrivateRules
 from kb.projection import create_index, rebuild
-from kb.settings import Settings, api_port, config_dir, load_settings
+from kb.settings import Settings, SettingsError, api_port, config_dir, load_settings
 from kb.tokens import issue
 from kb.worker import AlreadyRunning, run_worker
 
@@ -50,6 +50,8 @@ class _Commands(TyperGroup):
             return super().invoke(ctx)
         except (Problem, ConfigError) as e:
             message = str(e)
+        except SettingsError as e:
+            message = f"{e}. See .env.example."
         except psycopg.errors.UndefinedTable:
             message = "The database has no tables yet. Run `kb init` first."
         except psycopg.Error as e:
@@ -94,19 +96,6 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
-@contextmanager
-def _setting_problems() -> Iterator[None]:
-    try:
-        yield
-    except ValueError as e:
-        raise Problem(f"{e}. See .env.example.") from None
-
-
-def _settings() -> Settings:
-    with _setting_problems():
-        return load_settings()
-
-
 def _database(settings: Settings) -> psycopg.Connection:
     """Used in a `with` block, which commits at its end: print success only after it."""
     return connect(settings, connect_timeout=CONNECT_TIMEOUT)
@@ -119,38 +108,22 @@ def _opensearch(settings: Settings) -> closing[OpenSearch]:
 # Config files
 
 
-def _read_config(name: str) -> str:
+def _read_config[T](name: str, parse: Callable[[str], T], prefix: str = "") -> T:
+    """Read and parse one config file. The prefix starts the message of any problem."""
     path = config_dir() / name
     try:
-        return path.read_text(encoding="utf-8")
+        return parse(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise Problem(f"{path} doesn't exist. Start from {name}.example.") from None
+        problem = f"{path} doesn't exist. Start from {name}.example."
     except (OSError, UnicodeDecodeError) as e:
-        raise Problem(f"{path} can't be read as text ({type(e).__name__})") from None
-
-
-def _read_company() -> Company:
-    text = _read_config("company.yaml")
-    try:
-        return Company.parse(text, config_dir())
+        problem = f"{path} can't be read as text ({type(e).__name__})"
     except ConfigError as e:
-        raise Problem(f"company.yaml: {e}") from None
+        problem = f"{name}: {e}"
+    raise Problem(prefix + problem)
 
 
-def _read_private() -> PrivateRules:
-    text = _read_config("private.yaml")
-    try:
-        return PrivateRules.parse(text)
-    except ConfigError as e:
-        raise Problem(f"private.yaml: {e}") from None
-
-
-@contextmanager
-def _nothing_changed() -> Iterator[None]:
-    try:
-        yield
-    except Problem as e:
-        raise Problem(f"Nothing changed: {e}") from None
+def _parse_company(text: str) -> Company:
+    return Company.parse(text, config_dir())
 
 
 def _print_applied(what: str, result: ApplyResult) -> None:
@@ -161,9 +134,8 @@ def _print_applied(what: str, result: ApplyResult) -> None:
 @company_app.command("apply")
 def company_apply() -> None:
     """Check company.yaml and put it into effect."""
-    settings = _settings()
-    with _nothing_changed():
-        company = _read_company()
+    settings = load_settings()
+    company = _read_config("company.yaml", _parse_company, prefix="Nothing changed: ")
     with _database(settings) as conn:
         result = apply_company(conn, company)
     _print_applied("Company config", result)
@@ -174,9 +146,8 @@ def company_apply() -> None:
 @private_app.command("apply")
 def private_apply() -> None:
     """Check private.yaml and put it into effect. Files it covers are hidden at once."""
-    settings = _settings()
-    with _nothing_changed():
-        rules = _read_private()
+    settings = load_settings()
+    rules = _read_config("private.yaml", PrivateRules.parse, prefix="Nothing changed: ")
     with _database(settings) as conn:
         result = apply_private(conn, rules)
         stored = load_company(conn)
@@ -213,7 +184,8 @@ def _list_paths(company: Company) -> list[str]:
 @private_app.command("preview")
 def private_preview() -> None:
     """List what would be indexed and skipped, using both files on disk. Opens no file."""
-    company, rules = _read_company(), _read_private()
+    company = _read_config("company.yaml", _parse_company)
+    rules = _read_config("private.yaml", PrivateRules.parse)
     indexed, private, unsupported = [], [], []
     for path in _list_paths(company):
         if rules.is_private(path):
@@ -238,7 +210,7 @@ def private_preview() -> None:
 @app.command()
 def init() -> None:
     """Create the database tables and the search index. Harmless to repeat."""
-    settings = _settings()
+    settings = load_settings()
     with _database(settings) as conn:
         migrate(conn)
     with _opensearch(settings) as os_client:
@@ -249,7 +221,7 @@ def init() -> None:
 @app.command()
 def worker() -> None:
     """Keep the index up to date until stopped with Ctrl-C."""
-    settings = _settings()
+    settings = load_settings()
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("kb").setLevel(logging.INFO)
     stop = threading.Event()
@@ -277,7 +249,7 @@ def worker() -> None:
 @app.command()
 def api() -> None:
     """Serve the search API on this machine until stopped with Ctrl-C."""
-    settings = _settings()
+    settings = load_settings()
     try:
         listener = socket.create_server((HOST, settings.api_port))
     except OSError:
@@ -294,7 +266,7 @@ def api() -> None:
 @app.command()
 def token(user: str) -> None:
     """Print a token for a user of the company config. It is valid for 12 hours."""
-    settings = _settings()
+    settings = load_settings()
     with _database(settings) as conn:
         known = conn.execute("select 1 from users where id = %s", (user,)).fetchone()
     if not known:
@@ -305,8 +277,7 @@ def token(user: str) -> None:
 @app.command()
 def search(query: str) -> None:
     """Search as the user whose token is in KB_TOKEN."""
-    with _setting_problems():
-        url = f"http://{HOST}:{api_port()}"
+    url = f"http://{HOST}:{api_port()}"
     user_token = os.environ.get("KB_TOKEN", "").strip()
     if not user_token:
         raise Problem("KB_TOKEN is not set. Use: export KB_TOKEN=$(uv run kb token USER)")
@@ -353,7 +324,7 @@ def _results(response: httpx.Response, url: str) -> list[dict]:
 @app.command()
 def status() -> None:
     """Show connections, documents by state and failed jobs by reason."""
-    with _database(_settings()) as conn:
+    with _database(load_settings()) as conn:
         connections = conn.execute("select * from connections order by name").fetchall()
         documents = conn.execute(
             "select state, count(*) as n from documents group by state order by state"
@@ -385,7 +356,7 @@ def status() -> None:
 @index_app.command("rebuild")
 def index_rebuild() -> None:
     """Empty the search index and queue every document to be added again."""
-    settings = _settings()
+    settings = load_settings()
     try:
         with _database(settings) as conn, _opensearch(settings) as os_client:
             queued = rebuild(conn, os_client, settings.index_name)
