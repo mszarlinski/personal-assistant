@@ -77,3 +77,8 @@ The first pull request covers normal use, plus every permission and private-file
 - A file that crashes the worker is tried first again after every restart.
 - If a disk is removed but its empty folder stays behind, its documents are removed from search until it returns.
 - Linux: some files with accented names are listed but can't be read.
+
+## Small follow-ups from the step 1 review
+
+- **Decide:** `GET /connections` shows every connection's name and status to any signed-in user, even for folders they can't see. An administrator role, needed for the dashboard, would settle it.
+- Files of unsupported types are read, up to 10 MB each, before they are skipped. That is slow for folders of photos or videos; checking the name first would avoid it.
