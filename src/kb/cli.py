@@ -7,14 +7,12 @@ import socket
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from pathlib import PurePath
 
 import httpx
 import psycopg
 import typer
 import uvicorn
-from opensearchpy import OpenSearch
 from opensearchpy.exceptions import OpenSearchException
 from typer.core import TyperGroup
 
@@ -27,7 +25,7 @@ from kb.content import SUPPORTED
 from kb.db import connect, migrate
 from kb.paths import ConfigError, has_control
 from kb.private_rules import PrivateRules
-from kb.projection import create_index, rebuild
+from kb.projection import connect_opensearch, create_index, rebuild
 from kb.settings import Settings, SettingsError, api_port, config_dir, load_settings
 from kb.tokens import issue
 from kb.worker import AlreadyRunning, run_worker
@@ -99,10 +97,6 @@ def _count(number: int, noun: str) -> str:
 def _database(settings: Settings) -> psycopg.Connection:
     """Used in a `with` block, which commits at its end: print success only after it."""
     return connect(settings, connect_timeout=CONNECT_TIMEOUT)
-
-
-def _opensearch(settings: Settings) -> closing[OpenSearch]:
-    return closing(OpenSearch(hosts=[settings.opensearch_url], max_retries=0))
 
 
 # Config files
@@ -213,7 +207,7 @@ def init() -> None:
     settings = load_settings()
     with _database(settings) as conn:
         migrate(conn)
-    with _opensearch(settings) as os_client:
+    with connect_opensearch(settings) as os_client:
         create_index(os_client, settings.index_name)
     typer.echo("The database tables and the search index are ready.")
 
@@ -358,7 +352,7 @@ def index_rebuild() -> None:
     """Empty the search index and queue every document to be added again."""
     settings = load_settings()
     try:
-        with _database(settings) as conn, _opensearch(settings) as os_client:
+        with _database(settings) as conn, connect_opensearch(settings) as os_client:
             queued = rebuild(conn, os_client, settings.index_name)
     except (psycopg.Error, OpenSearchException) as e:
         raise Problem(

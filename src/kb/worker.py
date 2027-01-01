@@ -17,7 +17,13 @@ from kb.apply import load_company
 from kb.db import connect
 from kb.ingest import ingest
 from kb.jobs import claim, finish, requeue_running, retry
-from kb.projection import ProjectionError, create_index, project, quiet_opensearch_logs
+from kb.projection import (
+    ProjectionError,
+    connect_opensearch,
+    create_index,
+    project,
+    quiet_opensearch_logs,
+)
 from kb.settings import Settings
 from kb.sync import scan
 
@@ -62,16 +68,12 @@ def run_worker(settings: Settings, stop: threading.Event, scan_interval: float =
     log.info("worker_stopped")
 
 
-def _opensearch(settings: Settings) -> OpenSearch:
-    return OpenSearch(hosts=[settings.opensearch_url], max_retries=0)  # the worker tries again
-
-
 def _prepare(conn: psycopg.Connection, settings: Settings) -> None:
     """Take the lock, which lasts as long as the connection, and clean up after a dead worker."""
     taken = conn.execute("select pg_try_advisory_lock(%s) as taken", (WORKER_LOCK,)).fetchone()
     if not taken["taken"]:
         raise AlreadyRunning("another worker is already running")
-    with closing(_opensearch(settings)) as os_client:
+    with connect_opensearch(settings) as os_client:
         create_index(os_client, settings.index_name)
     requeue_running(conn)
 
@@ -81,7 +83,7 @@ def _run_lanes(
 ) -> None:
     """Run the lanes until `stop` is set, a lane ends, or the lock's connection is lost (raises)."""
     halt = threading.Event()
-    os_client = _opensearch(settings)
+    os_client = connect_opensearch(settings)
 
     def scan_all(conn: psycopg.Connection) -> bool:
         _scan_all(conn, halt)
