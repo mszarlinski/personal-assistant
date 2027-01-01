@@ -1,0 +1,9 @@
+Faktura za prąd nr 000/PRZYKŁAD
+
+Wszystkie dane są zmyślone.
+
+Sprzedawca: Elektrownia Wymyślona
+Nabywca: Przykładowa Piekarnia
+Okres: styczeń 2026
+Do zapłaty: 1 234,56 zł
+Termin płatności: 31.02.2026 (taka data nie istnieje)
