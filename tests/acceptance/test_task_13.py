@@ -171,7 +171,7 @@ def test_AT_13_1_one_command_compares_search_with_the_saved_baseline(collection,
     collection.write("falling.md", "Nothing any more.")
     collection.write("rising.md", words[better][1])
     code, after = collection.eval()
-    assert code == 1, after
+    assert code == 1 and "Traceback" not in after, after
     old, new = scores(before), scores(after)
     assert [n for n in ("en", "pl", "forms", "paraphrase") if old[n] == new[n]] == []
     assert (collection.folder / "baseline.json").read_bytes() == saved
@@ -190,15 +190,44 @@ def test_AT_13_1_one_command_compares_search_with_the_saved_baseline(collection,
     assert ndcg_at(ranked, relevant) == pytest.approx((1 / math.log2(3) + 1 / math.log2(6)) / ideal)
 
 
+@pytest.mark.parametrize("drop", ["a lower rank", "one document fewer"])
+def test_AT_13_1_a_small_drop_in_one_language_is_noticed(collection, drop):
+    """Goal 4: compares with a saved baseline. Recall can stay the same while the right document
+    moves down, and a small drop counts too: nDCG@10 falls by 0.18 and 0.07 here."""
+    if drop == "a lower rank":
+        collection.ask("en", "lynx", "paraphrase", relevant=["lynx.md"])
+        collection.write("lynx.md", "A lynx walks quietly through the forest before sunrise.")
+        collection.write("changing.md", "Nothing yet.")
+        text = "Lynx, lynx, lynx, lynx."  # a better match than the right document
+    else:
+        names = ["changing.md", *(f"stoat-{n}.md" for n in range(4))]
+        collection.ask("en", "stoat", "paraphrase", relevant=names)
+        for name in names:
+            collection.write(name, "The stoat hides in the snow.")
+        text = "Nothing any more."
+    collection.passes("--save")
+    collection.passes()
+    collection.write("changing.md", text)
+    code, output = collection.eval()
+    assert code == 1 and "Traceback" not in output, output
+
+
 @pytest.mark.parametrize("broken", ["folder access", "private rules"])
 def test_AT_13_2_a_forbidden_result_fails_whatever_the_scores(collection, monkeypatch, broken):
     """Goal 1: no leaks. If any user is shown a forbidden document, the command fails. Leaks are
     checked on all questions, also when only one split is scored."""
     collection.write("finance/fund.md", "The marmot fund holds 12 coins.")
     collection.write("hr/pay.md", "The heron earns 7 coins.")
-    # Broken folder access shows only the first of these, a `check` question. Broken private rules
-    # show only the second, a `tune` question.
-    collection.ask("en", "marmot", "none", user="bruno", forbidden=["finance/fund.md"])
+    # Broken folder access leaks only on the first of these, a `check` question with an answer.
+    # Broken private rules leak only on the second, a `tune` question without one.
+    collection.ask(
+        "en",
+        "badger marmot",
+        "exact",
+        user="bruno",
+        relevant=["badger.md"],
+        forbidden=["finance/fund.md"],
+    )
     collection.ask("pl", "heron", "none", user="ana", forbidden=["hr/pay.md"])
     collection.ask("en", "otter", "forms", relevant=["otter.md"])
     collection.ask("en", "digs", "exact", relevant=["badger.md"])
@@ -223,7 +252,7 @@ def test_AT_13_2_a_forbidden_result_fails_whatever_the_scores(collection, monkey
             patch.setattr(PrivateRules, "is_private", lambda self, path: False)
         for options in ([], *splits, ["--save"]):
             result = CliRunner().invoke(app, ["eval", str(collection.folder), *options])
-            assert result.exit_code == 1, result.output
+            assert result.exit_code == 1 and "Traceback" not in result.output, result.output
             assert result.exception is None or isinstance(result.exception, SystemExit)
 
 

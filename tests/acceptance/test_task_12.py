@@ -57,6 +57,8 @@ def test_AT_12_1_there_are_enough_questions_of_every_sort():
         assert {q.kind for q in some} == KINDS, language
         assert {q.split for q in some} == SPLITS, language
     assert [q.id for q in asked if q.kind == "none" and q.relevant] == []
+    unanswered = [q.id for q in asked if q.kind != "none" and not (q.relevant or q.forbidden)]
+    assert unanswered == [], "only questions of kind none may have no document"
 
 
 def test_AT_12_2_every_answer_exists_and_permissions_are_as_stated():

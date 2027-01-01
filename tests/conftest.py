@@ -23,6 +23,7 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+os.environ.pop("KB_MODEL_URL", None)  # tests run without the model unless they set it themselves
 
 # KB_TEST_SUFFIX lets several checkouts run tests at once, each with its own database and index.
 SUFFIX = os.environ.get("KB_TEST_SUFFIX", "")

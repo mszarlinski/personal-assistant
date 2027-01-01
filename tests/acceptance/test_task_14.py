@@ -4,6 +4,7 @@ import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import pytest
 from opensearchpy.exceptions import OpenSearchException
@@ -13,7 +14,7 @@ from kb.access.private_rules import PrivateRules
 from kb.search.index import create_index, index_contents, project
 from kb.search.query import search
 from kb.storage.db import document_id
-from kb.storage.jobs import Job
+from kb.storage.jobs import Job, enqueue
 from kb.worker import run_worker
 
 POLISH = [
@@ -69,7 +70,9 @@ def check_every_pair(world, forms):
     """Each form finds the documents holding any of the forms, in a title or a text, whichever way
     accents are stored or typed, and nothing else."""
     create_index(world[1], world[2])
-    add(world, "other", "Kalendarz", "Obiad we wtorek, lunch on Tuesday.")
+    # Words that begin like the tested ones but have nothing to do with them.
+    similar = "Faktycznie umowny, uroda, pracownia, hasać, sieczka, police, invoke."
+    add(world, "other", "Kalendarz", similar)
     expected = set()
     for form in forms:
         for accents in ("NFC", "NFD"):
@@ -153,9 +156,30 @@ STEP_1_INDEX = {
 }
 
 
+@contextmanager
+def worker(settings):
+    """A running worker, and a function that waits until a condition holds."""
+    stop = threading.Event()
+
+    def until(condition, problem):
+        deadline = time.monotonic() + 30
+        while not condition():
+            assert not running.done(), "the worker ended"
+            assert time.monotonic() < deadline, f"{problem} within 30 s"
+            time.sleep(0.2)
+
+    with ThreadPoolExecutor(1) as pool:
+        running = pool.submit(run_worker, settings, stop, 0.3)
+        try:
+            yield until
+        finally:
+            stop.set()
+        running.result(timeout=30)
+
+
 def test_AT_14_4_starting_the_worker_rebuilds_an_index_from_step_1(world, settings):
     """Architecture: OpenSearch is a rebuildable copy. An outdated index is rebuilt when the
-    worker starts, and search then works."""
+    worker starts, and search then works. An index that is up to date is left alone."""
     conn, os_client, index = world
     os_client.indices.create(index=index, body=STEP_1_INDEX)
     texts = {"bill": "Zapłacono dwie faktury.", "rules": "Our travel policies changed."}
@@ -175,29 +199,31 @@ def test_AT_14_4_starting_the_worker_rebuilds_an_index_from_step_1(world, settin
     before = index_contents(os_client, index)
     assert len(before) == 2
 
-    def rebuilt():
-        """Whether a search for another form of the words finds both documents."""
+    def finds(query, name):
         try:
-            return found(world, "ana", "faktura") + found(world, "ana", "policy")
+            return found(world, "ana", query) == [name]
         except OpenSearchException:
-            return []  # the index is being replaced
+            return False  # the index is being replaced
 
-    stop = threading.Event()
-    with ThreadPoolExecutor(1) as pool:
-        running = pool.submit(run_worker, settings, stop, 0.3)
-        try:
-            deadline = time.monotonic() + 30
-            while rebuilt() != ["bill", "rules"]:
-                assert not running.done(), "the worker ended"
-                assert time.monotonic() < deadline, "the index was not rebuilt within 30 s"
-                time.sleep(0.2)
-        finally:
-            stop.set()
-        running.result(timeout=30)
+    with worker(settings) as until:  # other forms of the words
+        until(
+            lambda: finds("faktura", "bill") and finds("policy", "rules"),
+            "the index was not rebuilt",
+        )
 
     assert index_contents(os_client, index) == before
     assert found(world, "ana", "faktury") == ["bill"]
     assert found(world, "bruno", "faktury") == []
+
+    def uuid():
+        return os_client.indices.get_settings(index=index)[index]["settings"]["index"]["uuid"]
+
+    rebuilt = uuid()
+    enqueue(conn, "project", store(conn, "later", "Notatka", "Podpisano umowę."))
+    conn.commit()
+    with worker(settings) as until:
+        until(lambda: finds("umowa", "later"), "the new document was not indexed")
+    assert uuid() == rebuilt, "the second start rebuilt the index again"
 
     from kb.search.index import index_is_current
 

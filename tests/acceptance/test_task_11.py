@@ -1,10 +1,10 @@
 """Acceptance tests for Task 11: PDF, Word and Excel files."""
 
-import builtins
 import io
 import logging
 import os
 import shutil
+import sys
 import unicodedata
 import warnings
 import zipfile
@@ -185,36 +185,45 @@ def test_AT_11_3_files_skipped_before_an_update_are_read_after_it(conn, root):
     assert unread(conn) == 0
 
 
+_opened: list[str] | None = None  # paths opened while recording
+
+
+def _record(event, args):
+    if event == "open" and _opened is not None:
+        _opened.append(str(args[0]))
+
+
+@pytest.fixture
+def opened():
+    """Every path that this process opens, in any way, from when the test asks for it."""
+    global _opened
+    _opened = []
+    sys.addaudithook(_record)  # can't be removed, but does nothing once the test is over
+    yield _opened
+    _opened = None
+
+
 @pytest.mark.parametrize("marked", ["before the scan", "after the scan"])
-def test_AT_11_4_a_private_pdf_is_never_opened(conn, root, monkeypatch, marked):
+def test_AT_11_4_a_private_pdf_is_never_opened(conn, root, opened, marked):
     """Private files: checked before reading. Connectors apply the rules before fetching
     content."""
-    opened = []
-
-    def spy(real):
-        def wrapper(path, *args, **kwargs):
-            opened.append(str(path))
-            return real(path, *args, **kwargs)
-
-        return wrapper
-
     add(root, "office-guide.pdf")
     (root / "hr").mkdir()
     shutil.copyfile(DATA / "faktura.pdf", root / "hr" / "pay.pdf")
-    monkeypatch.setattr(os, "open", spy(os.open))
-    monkeypatch.setattr(builtins, "open", spy(builtins.open))
+    opened.clear()  # copying opened the files too
 
     if marked == "before the scan":
-        set_up(conn, root, "**/hr")
+        set_up(conn, root, "**/pay.pdf")  # not the folder, so that the scan gets to the file
     else:
         set_up(conn, root)
         assert scan(conn, "docs").status == "ok"
-        apply_private(conn, private("**/hr"))
+        apply_private(conn, private("**/pay.pdf"))
         conn.commit()
+        opened.clear()
     scan_and_read(conn)
 
     assert not any("pay.pdf" in path for path in opened)
-    assert any("office-guide.pdf" in path for path in opened), "the spy saw no file being opened"
+    assert any("office-guide.pdf" in path for path in opened), "no opened file was recorded"
     found = documents(conn)
     assert {name: d["state"] for name, d in found.items()} == {"office-guide.pdf": "indexed"}
 
