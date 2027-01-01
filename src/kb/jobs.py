@@ -18,15 +18,15 @@ class Job:
     attempts: int  # failures so far
 
 
-def enqueue(conn: psycopg.Connection, kind: str, document_id: UUID) -> None:
-    """Queue a job unless the same job is already queued.
+def enqueue(conn: psycopg.Connection, kind: str, *document_ids: UUID) -> None:
+    """Queue a job for each document unless the same job is already queued.
 
     It is due since the epoch, not since now(), so it can be claimed even if the clock steps back.
     """
     conn.execute(
-        "insert into jobs (kind, document_id, run_after) values (%s, %s, 'epoch')"
-        " on conflict do nothing",
-        (kind, document_id),
+        "insert into jobs (kind, document_id, run_after)"
+        " select %s, unnest(%s::uuid[]), 'epoch' on conflict do nothing",
+        (kind, list(document_ids)),
     )
 
 

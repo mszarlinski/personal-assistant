@@ -1,5 +1,9 @@
 import logging
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 
 import pytest
 from integration.sync_helpers import (
@@ -21,9 +25,11 @@ from integration.sync_helpers import (
 from psycopg.pq import TransactionStatus
 
 from kb.apply import apply_company, apply_private
+from kb.connectors.base import Item, Listing
+from kb.connectors.filesystem import FilesystemConnector
 from kb.db import connect, document_id
 from kb.jobs import claim, enqueue, retry
-from kb.sync import ScanResult, UnknownConnection, scan
+from kb.sync import ScanResult, UnknownConnection, _store, scan
 
 
 @pytest.fixture
@@ -235,7 +241,7 @@ def test_failed_store_leaves_no_trace(conn, synced, monkeypatch):
     path.write_text("# A2\n\nchanged")
     before = get(conn, path)
 
-    def boom(conn, kind, doc):
+    def boom(*args):
         raise RuntimeError("boom")
 
     with monkeypatch.context() as patch:
@@ -317,3 +323,31 @@ def test_broken_file_stays_failed_while_the_connection_is_healthy(conn, root):
         path.chmod(0o600)
     assert failed["state"] == "failed" and get(conn, path) == failed
     assert jobs(conn, "ingest", "failed") == [failed["id"]] and jobs(conn, "ingest") == []
+
+
+def test_applying_private_rules_does_not_wait_long_for_a_large_import(
+    conn, settings, root, monkeypatch
+):
+    """Apply waits for the store to commit, and a file stays searchable until then."""
+    configure(conn, root)
+    now = datetime.now(UTC)
+    paths = [f"{root}/{i}.md" for i in range(5000)]
+    items = [Item(p, p, f"file://{p}", now, "1", ["group:everyone"]) for p in paths]
+    monkeypatch.setattr(FilesystemConnector, "list_items", lambda self: Listing(items, [], 0))
+    storing = threading.Event()
+
+    def store(*args):
+        storing.set()
+        return _store(*args)
+
+    monkeypatch.setattr("kb.sync._store", store)
+    with connect(settings) as worker, ThreadPoolExecutor(1) as pool:
+        scanning = pool.submit(scan, worker, "docs")
+        assert storing.wait(10)
+        start = time.monotonic()
+        apply_private(conn, rules(paths[0]))
+        elapsed = time.monotonic() - start
+        assert scanning.result() == ScanResult("ok", 5000, 0, 0)
+    assert get(conn, paths[0])["state"] == "purged"
+    assert len(jobs(conn, "ingest")) == 4999
+    assert elapsed < 6  # about 12 seconds when rows are written one at a time
