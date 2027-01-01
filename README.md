@@ -48,6 +48,35 @@ flowchart LR
 
 Everything listens only on your machine.
 
+## Lifecycle of a document
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> pending: found by a scan
+    pending --> indexed: text stored
+    pending --> skipped: can't be indexed
+    pending --> failed: can't be read
+    skipped --> indexed: edited
+    failed --> indexed: edited
+    indexed --> indexed: edited
+    indexed --> purged: deleted or private
+    purged --> pending: back again
+```
+
+These are the states that `kb status` counts. A document in any state becomes `purged` when its file is deleted or made private.
+
+1. **Found.** Every 10 seconds the worker lists your folders, without opening any file. Files that match a private rule are left out at this point. A new file is stored as `pending`, with its path and the groups that may see it.
+2. **Read.** The worker checks the private rules again, opens the file and splits its text into passages of up to 1,200 characters. It checks the rules once more before storing them. The document is now `indexed`. A file of an unsupported type, or one that is too large, empty or not text, is `skipped`. One that can't be read after several attempts is `failed`.
+3. **Made searchable.** The passages are copied to the search index, usually within seconds.
+4. **Searched.** The index suggests matches. Postgres then checks that the document still exists, isn't private and may be seen by this person, and supplies the text that is shown.
+5. **Edited.** The next scan notices the change and the file is read again. Until then, search finds the earlier version.
+6. **Given other permissions.** After `kb company apply`, the new groups count from the next search. The file isn't read again.
+7. **Removed.** When a file is deleted, moved away or marked private, its text, title and path are deleted from Postgres, and then from the index. Only an ID without content is left, as `purged`, so that delayed work can't bring it back. After `kb private apply` the file is gone from the next search; a deleted file follows at the next scan.
+8. **Back again.** If the file returns or is no longer private, it starts again at step 1.
+
+If a folder can't be reached, for example because a disk is unplugged, its documents stay as they are.
+
 ## Setup
 
 It has only been tried on macOS so far. You need [Docker](https://docs.docker.com/get-docker/) and [uv](https://docs.astral.sh/uv/). Run every command from this folder.
