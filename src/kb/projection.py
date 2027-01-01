@@ -60,7 +60,7 @@ class ProjectionError(Exception):
 
 
 def connect_opensearch(settings: Settings) -> OpenSearch:
-    """A client for the commands and the worker, to be used in a `with` block."""
+    """A client for the commands and the worker. The caller closes it."""
     return OpenSearch(hosts=[settings.opensearch_url], max_retries=0)
 
 
