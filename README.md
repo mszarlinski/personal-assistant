@@ -113,6 +113,31 @@ uv run kb search marmalade
 uv run kb search croissant
 ```
 
+## Adding your own folders
+
+1. Add a connection to `config/company.yaml`, lined up with the one that is there. This one shows everything in the folder to the finance group:
+
+   ```yaml
+       - name: invoices
+         root: /path/to/invoices    # or relative to this file
+         access:
+           .: [finance]             # a folder nobody is given is visible to nobody
+   ```
+
+   Groups come from `users` in the same file. Folders listed under `access` are relative to `root`, and the most specific one wins. Two connections can't overlap.
+
+2. List what must stay private in `config/private.yaml`.
+
+3. Check the preview before you apply anything. A running worker picks up the change at its next scan.
+
+   ```sh
+   uv run kb private preview
+   uv run kb private apply
+   uv run kb company apply
+   ```
+
+Removing a connection and applying again removes its documents from search. Your files are never changed.
+
 ## Commands
 
 | Command | What it does |
@@ -160,9 +185,16 @@ Under `access` in `company.yaml`, name real folders, not links to them: `kb comp
 
 **Failed jobs** are counted by reason. Editing or touching a failed file (`touch FILE`) makes the worker try it again. So does a change in the connection's status, for example when a missing disk comes back.
 
+`kb status` doesn't show updates that keep failing to reach the search index. If a file is `indexed` but search doesn't find it, look for `project_error` in the worker's output.
+
 ## When something goes wrong
 
-The worker survives an outage of Postgres or OpenSearch and carries on afterwards. Its output has document IDs and reason codes, never names or text.
+The worker survives an outage of Postgres or OpenSearch and carries on afterwards. Its output has document IDs and reason codes, never names or text. Two limits for now:
+
+- It exits if Postgres or OpenSearch is down when it first starts. Start them, then start it again.
+- If reading a file hangs, for example on a network disk that went away, new files stay `pending`, and the worker may stop working without a message. Restart it.
+
+More failure handling is in the [backlog](docs/backlog.md).
 
 Rebuild the index after any of these, with the worker running:
 
