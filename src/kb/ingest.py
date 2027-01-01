@@ -40,8 +40,7 @@ def _ingest(conn: psycopg.Connection, job: Job) -> None:
     if document["state"] == "purged":
         finish(conn, job)
         return
-    connections = company[0].connections if company else []
-    connection = next((c for c in connections if c.name == document["connection"]), None)
+    connection = company[0].connection(document["connection"]) if company else None
     if connection is None or private is None:
         _leave_to_next_scan(conn, job)
         return

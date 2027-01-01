@@ -34,8 +34,7 @@ def scan(conn: psycopg.Connection, connection_name: str) -> ScanResult:
     """
     company, private = load_company(conn), load_private(conn)
     conn.commit()
-    connections = company[0].connections if company else []
-    connection = next((c for c in connections if c.name == connection_name), None)
+    connection = company[0].connection(connection_name) if company else None
     if connection is None:
         raise UnknownConnection(f"no connection named {connection_name!r} has been applied")
 

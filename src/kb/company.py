@@ -174,6 +174,9 @@ class Company:
                     raise ConfigError(f"roots of connections {b.name!r} and {a.name!r} overlap")
         return cls(users, connections)
 
+    def connection(self, name: str) -> FileConnection | None:
+        return next((c for c in self.connections if c.name == name), None)
+
     def to_json(self) -> dict:
         return {
             "users": {n: {"email": u.email, "groups": u.groups} for n, u in self.users.items()},
