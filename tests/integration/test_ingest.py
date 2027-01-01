@@ -19,12 +19,12 @@ from integration.sync_helpers import (
 from psycopg.pq import TransactionStatus
 from psycopg.types.json import Jsonb
 
-from kb.apply import apply_company, apply_private
+from kb.access.apply import apply_company, apply_private
 from kb.connectors.base import ItemGone, ItemPrivate, ItemUnreadable, RetryLater
-from kb.db import connect
-from kb.ingest import ingest
-from kb.jobs import claim
-from kb.sync import scan
+from kb.ingest.reader import ingest
+from kb.ingest.scan import scan
+from kb.storage.db import connect
+from kb.storage.jobs import claim
 
 
 @pytest.fixture
@@ -191,7 +191,7 @@ def test_failure_while_storing_rolls_back_and_is_retried(conn, indexed, monkeypa
     def boom(*args):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("kb.ingest.enqueue", boom)
+    monkeypatch.setattr("kb.ingest.reader.enqueue", boom)
     ingest_all(conn)
     assert last_job(conn)["error"] == "internal_error"
     assert texts(conn, indexed) == ["# A\n\nalpha"] and get(conn, indexed)["version"] == 2

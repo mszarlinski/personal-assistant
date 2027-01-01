@@ -9,8 +9,8 @@ from opensearchpy import OpenSearch
 from opensearchpy.exceptions import OpenSearchException
 from service_guard import ServiceMismatch, verify_ports
 
-from kb.db import connect, migrate
 from kb.settings import Settings
+from kb.storage.db import connect, migrate
 
 
 def _load_dotenv() -> None:

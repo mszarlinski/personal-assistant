@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from kb.content import MAX_BYTES, Skip, chunk, parse
+from kb.ingest.content import MAX_BYTES, Skip, chunk, parse
 
 
 def test_markdown_title_from_first_heading():

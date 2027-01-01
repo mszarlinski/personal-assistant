@@ -9,11 +9,11 @@ import pytest
 from live_helpers import Proxy, proxied, until, worker
 from sync_helpers import company, configure, execute, get, jobs, query, rules
 
-from kb.apply import apply_company, apply_private
+from kb.access.apply import apply_company, apply_private
 from kb.connectors.filesystem import FilesystemConnector
-from kb.db import connect, document_id
-from kb.jobs import claim, enqueue
-from kb.projection import create_index, index_contents
+from kb.search.index import create_index, index_contents
+from kb.storage.db import connect, document_id
+from kb.storage.jobs import claim, enqueue
 from kb.worker import WORKER_LOCK, AlreadyRunning, run_worker
 
 

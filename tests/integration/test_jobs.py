@@ -3,9 +3,9 @@ from concurrent.futures import ThreadPoolExecutor, wait
 import pytest
 from integration.sync_helpers import execute, jobs, query
 
-from kb.apply import purge_documents
-from kb.db import connect, document_id
-from kb.jobs import claim, enqueue, finish, requeue_running, retry
+from kb.access.apply import purge_documents
+from kb.storage.db import connect, document_id
+from kb.storage.jobs import claim, enqueue, finish, requeue_running, retry
 
 
 @pytest.fixture

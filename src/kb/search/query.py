@@ -8,8 +8,8 @@ import psycopg
 from opensearchpy import OpenSearch
 from opensearchpy.exceptions import OpenSearchException
 
-from kb.apply import load_private
-from kb.paths import ConfigError
+from kb.access.apply import load_private
+from kb.access.paths import ConfigError
 
 MAX_QUERY = 500
 MAX_LIMIT = 50
@@ -52,7 +52,7 @@ def search(
 ) -> list[Result]:
     """The best matches that the user may see now, however old the index is.
 
-    The caller provides a connection from `kb.db.connect` that is not inside a
+    The caller provides a connection from `kb.storage.db.connect` that is not inside a
     `conn.transaction()` block (psycopg refuses that). Any open transaction is committed first,
     because its older snapshot could hide a revocation.
 

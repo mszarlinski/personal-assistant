@@ -8,8 +8,8 @@ from opensearchpy import OpenSearch
 from opensearchpy.exceptions import OpenSearchException, RequestError, TransportError
 from opensearchpy.helpers import scan, streaming_bulk
 
-from kb.jobs import Job, enqueue
 from kb.settings import Settings
+from kb.storage.jobs import Job, enqueue
 
 INDEX_LOCK = 0x6B62_6978  # advisory lock key: projections share it, a rebuild takes it alone
 MAX_BATCH_BYTES = 2 * 1024 * 1024

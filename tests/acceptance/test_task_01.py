@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from kb.db import document_id, migrate
+from kb.storage.db import document_id, migrate
 
 REPO = Path(__file__).resolve().parents[2]
 ACCEPT = REPO / "scripts" / "accept"

@@ -19,7 +19,7 @@ def connect(settings: Settings, **options) -> psycopg.Connection:
 
 def migrate(conn: psycopg.Connection) -> None:
     """Create any missing tables. Safe to run any number of times; never drops anything."""
-    sql = resources.files("kb").joinpath("schema.sql").read_text()
+    sql = resources.files("kb.storage").joinpath("schema.sql").read_text()
     with conn.transaction():
         # Serialises concurrent starters (API and worker); released when the transaction ends.
         conn.execute("select pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))

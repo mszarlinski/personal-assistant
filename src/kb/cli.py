@@ -16,18 +16,18 @@ import uvicorn
 from opensearchpy.exceptions import OpenSearchException
 from typer.core import TyperGroup
 
-from kb.api import create_app
-from kb.apply import ApplyResult, apply_company, apply_private, load_company
-from kb.company import Company
+from kb.access.apply import ApplyResult, apply_company, apply_private, load_company
+from kb.access.company import Company
+from kb.access.paths import ConfigError, has_control
+from kb.access.private_rules import PrivateRules
+from kb.api.app import create_app
+from kb.api.tokens import issue
 from kb.connectors.base import RetryLater
 from kb.connectors.filesystem import FilesystemConnector
-from kb.content import SUPPORTED
-from kb.db import connect, migrate
-from kb.paths import ConfigError, has_control
-from kb.private_rules import PrivateRules
-from kb.projection import connect_opensearch, create_index, rebuild
+from kb.ingest.content import SUPPORTED
+from kb.search.index import connect_opensearch, create_index, rebuild
 from kb.settings import Settings, SettingsError, api_port, config_dir, load_settings
-from kb.tokens import issue
+from kb.storage.db import connect, migrate
 from kb.worker import AlreadyRunning, run_worker
 
 HOST = "127.0.0.1"

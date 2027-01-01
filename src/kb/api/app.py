@@ -12,12 +12,12 @@ from opensearchpy import OpenSearch
 from opensearchpy.exceptions import OpenSearchException
 from pydantic import BaseModel, ConfigDict, Field
 
-from kb.db import connect
-from kb.paths import ConfigError
-from kb.projection import quiet_opensearch_logs
-from kb.search import InvalidQuery, UnknownUser, search
+from kb.access.paths import ConfigError
+from kb.api.tokens import InvalidToken, verify
+from kb.search.index import quiet_opensearch_logs
+from kb.search.query import InvalidQuery, UnknownUser, search
 from kb.settings import Settings
-from kb.tokens import InvalidToken, verify
+from kb.storage.db import connect
 
 log = logging.getLogger("kb.api")
 

@@ -2,13 +2,13 @@
 
 import yaml
 
-from kb.apply import apply_company, apply_private
-from kb.company import Company
+from kb.access.apply import apply_company, apply_private
+from kb.access.company import Company
+from kb.access.private_rules import PrivateRules
 from kb.connectors.filesystem import FilesystemConnector
-from kb.db import document_id
-from kb.ingest import ingest
-from kb.jobs import claim
-from kb.private_rules import PrivateRules
+from kb.ingest.reader import ingest
+from kb.storage.db import document_id
+from kb.storage.jobs import claim
 
 
 def rules(*files):

@@ -9,7 +9,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from kb.company import FileConnection
+from kb.access.company import FileConnection
+from kb.access.private_rules import PrivateRules, is_builtin_excluded
 from kb.connectors.base import (
     MAX_BYTES,
     Item,
@@ -19,7 +20,6 @@ from kb.connectors.base import (
     Listing,
     RetryLater,
 )
-from kb.private_rules import PrivateRules, is_builtin_excluded
 
 _GONE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)  # ELOOP: O_NOFOLLOW met a symlink
 

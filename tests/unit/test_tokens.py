@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 
-from kb.tokens import InvalidToken, issue, verify
+from kb.api.tokens import InvalidToken, issue, verify
 
 SECRET = "unit-secret-" + "x" * 32
 

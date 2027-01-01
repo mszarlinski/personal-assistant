@@ -8,11 +8,11 @@ from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 from opensearchpy.exceptions import RequestError
 from psycopg.pq import TransactionStatus
 
-from kb import projection
-from kb.apply import purge_documents
-from kb.db import connect, document_id
-from kb.jobs import Job, enqueue
-from kb.projection import ProjectionError, create_index, index_contents, project, rebuild
+import kb.search.index
+from kb.access.apply import purge_documents
+from kb.search.index import ProjectionError, create_index, index_contents, project, rebuild
+from kb.storage.db import connect, document_id
+from kb.storage.jobs import Job, enqueue
 
 
 @pytest.fixture
@@ -359,7 +359,7 @@ def test_large_document_is_sent_in_batches_and_repaired_after_a_failure(
     with pytest.raises(ProjectionError, match="ConnectionError") as e:
         project(conn, os_client, index, job(doc))
     assert "chunk 5" not in "".join(traceback.format_exception(e.value))
-    assert len(sizes) == 2 and max(sizes) <= projection.MAX_BATCH_BYTES
+    assert len(sizes) == 2 and max(sizes) <= kb.search.index.MAX_BATCH_BYTES
     assert 0 < len(index_contents(os_client, index)) < 8700
 
     monkeypatch.setattr(os_client, "bulk", bulk)

@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from kb.paths import ConfigError, canon, has_control, load_yaml, normalise
+from kb.access.paths import ConfigError, canon, has_control, load_yaml, normalise
 
 _BUILTIN_PATTERNS = (
     ".*",

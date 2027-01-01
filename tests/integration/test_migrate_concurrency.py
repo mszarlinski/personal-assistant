@@ -3,7 +3,7 @@ import threading
 import psycopg
 import pytest
 
-from kb.db import connect, migrate
+from kb.storage.db import connect, migrate
 
 
 def test_concurrent_migrations_all_succeed(empty_db):

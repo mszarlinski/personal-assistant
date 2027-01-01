@@ -4,7 +4,7 @@ import psycopg
 import pytest
 import yaml
 
-from kb.apply import (
+from kb.access.apply import (
     apply_company,
     apply_private,
     load_company,
@@ -12,11 +12,11 @@ from kb.apply import (
     purge_documents,
     queue_projection,
 )
-from kb.company import Company
-from kb.db import connect, document_id
-from kb.jobs import enqueue
-from kb.paths import ConfigError
-from kb.private_rules import PrivateRules
+from kb.access.company import Company
+from kb.access.paths import ConfigError
+from kb.access.private_rules import PrivateRules
+from kb.storage.db import connect, document_id
+from kb.storage.jobs import enqueue
 
 USERS = {
     "ana": {"email": "ana@example.com", "groups": ["everyone", "finance"]},
@@ -117,7 +117,7 @@ def test_private_apply_failure_rolls_everything_back(conn, indexed_doc, monkeypa
     def boom(conn, ids):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("kb.apply.queue_projection", boom)
+    monkeypatch.setattr("kb.access.apply.queue_projection", boom)
     with pytest.raises(RuntimeError):
         apply_private(conn, rules("/c/hr"))
     assert load_private(conn) is None
@@ -196,7 +196,7 @@ def test_company_apply_failure_rolls_everything_back(conn, tmp_path, monkeypatch
     def boom(conn, ids):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("kb.apply.queue_projection", boom)
+    monkeypatch.setattr("kb.access.apply.queue_projection", boom)
     with pytest.raises(RuntimeError):
         users = {"zed": {"email": "zed@example.com", "groups": ["finance"]}}
         apply_company(conn, company(tmp_path, {".": ["finance"]}, users=users))

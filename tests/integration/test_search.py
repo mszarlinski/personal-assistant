@@ -6,13 +6,11 @@ import pytest
 from opensearchpy.exceptions import NotFoundError, OpenSearchException
 from psycopg.types.json import Jsonb
 
-import kb.search
-from kb.db import connect, document_id
-from kb.jobs import Job
-from kb.paths import ConfigError
-from kb.private_rules import PrivateRules
-from kb.projection import create_index, project
-from kb.search import (
+import kb.search.query
+from kb.access.paths import ConfigError
+from kb.access.private_rules import PrivateRules
+from kb.search.index import create_index, project
+from kb.search.query import (
     MAX_QUERY,
     SNIPPET,
     InvalidQuery,
@@ -20,6 +18,8 @@ from kb.search import (
     _snippet,
     search,
 )
+from kb.storage.db import connect, document_id
+from kb.storage.jobs import Job
 
 
 class World:
@@ -217,7 +217,7 @@ def test_change_made_between_pages_removes_an_earlier_result(world, empty_db):
 
 def test_one_check_never_mixes_old_access_with_new_text(world, empty_db, monkeypatch):
     world.index("a.md", "budget draft", access=["group:finance"])
-    original = kb.search.load_private
+    original = kb.search.query.load_private
     with connect(empty_db) as other:
 
         def change_first(conn):  # runs after the check has read the user's groups
@@ -226,7 +226,7 @@ def test_one_check_never_mixes_old_access_with_new_text(world, empty_db, monkeyp
             other.commit()
             return original(conn)
 
-        monkeypatch.setattr(kb.search, "load_private", change_first)
+        monkeypatch.setattr(kb.search.query, "load_private", change_first)
         assert [r.snippet for r in world.search("ana", "budget")] == ["budget draft"]
 
 

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kb.paths import ConfigError, canon, has_control, is_under, load_yaml, normalise
+from kb.access.paths import ConfigError, canon, has_control, is_under, load_yaml, normalise
 
 _NAME = re.compile(r"[a-z0-9_-]+")
 

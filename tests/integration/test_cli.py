@@ -13,12 +13,12 @@ from sync_helpers import execute, query
 from typer.testing import CliRunner
 
 import kb.cli
-from kb.apply import apply_private, load_private
+from kb.access.apply import apply_private, load_private
+from kb.access.private_rules import PrivateRules
+from kb.api.tokens import verify
 from kb.cli import app
-from kb.db import document_id
-from kb.private_rules import PrivateRules
-from kb.projection import create_index
-from kb.tokens import verify
+from kb.search.index import create_index
+from kb.storage.db import document_id
 from kb.worker import WORKER_LOCK
 
 

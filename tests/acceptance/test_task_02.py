@@ -4,8 +4,8 @@ import os
 
 import pytest
 import yaml
-from kb.paths import ConfigError
-from kb.private_rules import PrivateRules
+from kb.access.paths import ConfigError
+from kb.access.private_rules import PrivateRules
 
 
 def make(*files):
