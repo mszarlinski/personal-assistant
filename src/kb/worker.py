@@ -17,7 +17,13 @@ from kb.apply import load_company
 from kb.db import connect
 from kb.ingest import ingest
 from kb.jobs import claim, finish, requeue_running, retry
-from kb.projection import ProjectionError, create_index, project, quiet_opensearch_logs
+from kb.projection import (
+    ProjectionError,
+    connect_opensearch,
+    create_index,
+    project,
+    quiet_opensearch_logs,
+)
 from kb.settings import Settings
 from kb.sync import scan
 
@@ -28,7 +34,7 @@ IDLE = 0.5  # seconds a lane waits when it has nothing to do, or after a failed 
 RESTART_DELAY = 2.0
 CONNECT_TIMEOUT = 5
 
-Step = Callable[[psycopg.Connection, OpenSearch], bool]  # returns whether to go on at once
+Step = Callable[[psycopg.Connection], bool]  # returns whether to go on at once
 
 
 class AlreadyRunning(Exception):
@@ -62,16 +68,12 @@ def run_worker(settings: Settings, stop: threading.Event, scan_interval: float =
     log.info("worker_stopped")
 
 
-def _opensearch(settings: Settings) -> OpenSearch:
-    return OpenSearch(hosts=[settings.opensearch_url], max_retries=0)  # the worker tries again
-
-
 def _prepare(conn: psycopg.Connection, settings: Settings) -> None:
     """Take the lock, which lasts as long as the connection, and clean up after a dead worker."""
     taken = conn.execute("select pg_try_advisory_lock(%s) as taken", (WORKER_LOCK,)).fetchone()
     if not taken["taken"]:
         raise AlreadyRunning("another worker is already running")
-    with closing(_opensearch(settings)) as os_client:
+    with connect_opensearch(settings) as os_client:
         create_index(os_client, settings.index_name)
     requeue_running(conn)
 
@@ -81,13 +83,14 @@ def _run_lanes(
 ) -> None:
     """Run the lanes until `stop` is set, a lane ends, or the lock's connection is lost (raises)."""
     halt = threading.Event()
+    os_client = connect_opensearch(settings)
 
-    def scan_all(conn: psycopg.Connection, os_client: OpenSearch) -> bool:
+    def scan_all(conn: psycopg.Connection) -> bool:
         _scan_all(conn, halt)
         halt.wait(scan_interval)
         return True
 
-    def project_next(conn: psycopg.Connection, os_client: OpenSearch) -> bool:
+    def project_next(conn: psycopg.Connection) -> bool:
         return _project_next(conn, os_client, settings.index_name)
 
     steps = {"scan": scan_all, "project": project_next, "ingest": _ingest_next}
@@ -104,17 +107,15 @@ def _run_lanes(
         halt.set()
         for lane in lanes:
             lane.join()
+        os_client.close()
 
 
 def _lane(name: str, step: Step, settings: Settings, halt: threading.Event) -> None:
     """Repeat a step until halted. Any error ends the lane, and with it the others."""
     try:
-        with (
-            closing(connect(settings, connect_timeout=CONNECT_TIMEOUT)) as conn,
-            closing(_opensearch(settings)) as os_client,
-        ):
+        with closing(connect(settings, connect_timeout=CONNECT_TIMEOUT)) as conn:
             while not halt.is_set():
-                if not step(conn, os_client):
+                if not step(conn):
                     halt.wait(IDLE)
     except Exception as e:  # noqa: BLE001  # the message may quote private data
         log.error("lane_error lane=%s error=%s", name, type(e).__name__)
@@ -178,7 +179,7 @@ def _project_next(conn: psycopg.Connection, os_client: OpenSearch, index: str) -
     return True
 
 
-def _ingest_next(conn: psycopg.Connection, os_client: OpenSearch) -> bool:
+def _ingest_next(conn: psycopg.Connection) -> bool:
     job = claim(conn, "ingest")
     if job is None:
         return False

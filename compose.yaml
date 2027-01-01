@@ -24,7 +24,7 @@ services:
       DISABLE_SECURITY_PLUGIN: "true"
       # Docker Desktop may have as little as 2 GB of memory, so the heap is 512 MB.
       OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
-      # The host disk is nearly full; at 95% OpenSearch would make indexes read-only.
+      # On a nearly full disk OpenSearch would otherwise make indexes read-only.
       cluster.routing.allocation.disk.threshold_enabled: "false"
       # Query Insights is on by default and stores the text of searches. Queries are never logged.
       search.insights.top_queries.latency.enabled: "false"

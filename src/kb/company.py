@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kb.paths import ConfigError, canon, has_control, load_yaml, normalise
+from kb.paths import ConfigError, canon, has_control, is_under, load_yaml, normalise
 
 _NAME = re.compile(r"[a-z0-9_-]+")
 
@@ -31,13 +31,9 @@ class FileConnection:
         best, groups = -1, []
         for folder, folder_groups in self.access.items():
             base = normalise(canon(posixpath.join(self.root, folder)))
-            if _under(path, base) and len(base) > best:
+            if is_under(path, base) and len(base) > best:
                 best, groups = len(base), folder_groups
         return sorted(f"group:{g}" for g in groups)
-
-
-def _under(path: str, base: str) -> bool:
-    return path == base or path.startswith(base.rstrip("/") + "/")
 
 
 def _name(value: object, what: str) -> str:
@@ -137,6 +133,13 @@ class Company:
         members = {g for u in company.users.values() for g in u.groups}
         for c in company.connections:
             for folder, groups in c.access.items():
+                path = posixpath.normpath(posixpath.join(c.root, folder))
+                # Files are listed by their real path, so they would never match a link's path.
+                if normalise(os.path.realpath(path)) != normalise(path):
+                    raise ConfigError(
+                        f"access folder {folder!r} of connection {c.name!r} is or passes through"
+                        " a link; name the real folder instead"
+                    )
                 nobody = ": nobody sees the folder" if members.isdisjoint(groups) else ""
                 for g in groups:
                     if g not in members:
@@ -144,7 +147,7 @@ class Company:
                             f"group {g!r} named by folder {folder!r} of {c.name!r} has no members"
                             + nobody
                         )
-                if not os.path.isdir(posixpath.join(c.root, folder)):
+                if not os.path.isdir(path):
                     company.warnings.append(
                         f"folder {folder!r} of connection {c.name!r} does not exist on disk"
                     )
@@ -163,9 +166,12 @@ class Company:
                 if a.name == b.name:
                     raise ConfigError(f"connection name {a.name!r} is used twice")
                 ra, rb = normalise(canon(a.root)), normalise(canon(b.root))
-                if _under(ra, rb) or _under(rb, ra):
+                if is_under(ra, rb) or is_under(rb, ra):
                     raise ConfigError(f"roots of connections {b.name!r} and {a.name!r} overlap")
         return cls(users, connections)
+
+    def connection(self, name: str) -> FileConnection | None:
+        return next((c for c in self.connections if c.name == name), None)
 
     def to_json(self) -> dict:
         return {

@@ -15,6 +15,11 @@ def normalise(path: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", path).casefold())
 
 
+def is_under(path: str, folder: str) -> bool:
+    """True at or beneath the folder. A plain comparison: normalise both first where it matters."""
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
 def has_control(text: str) -> bool:
     """True if the text holds a control, surrogate or line/paragraph separator character."""
     return any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)

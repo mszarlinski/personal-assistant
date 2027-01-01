@@ -9,6 +9,7 @@ from opensearchpy.exceptions import OpenSearchException, RequestError, Transport
 from opensearchpy.helpers import scan, streaming_bulk
 
 from kb.jobs import Job, enqueue
+from kb.settings import Settings
 
 INDEX_LOCK = 0x6B62_6978  # advisory lock key: projections share it, a rebuild takes it alone
 MAX_BATCH_BYTES = 2 * 1024 * 1024
@@ -56,6 +57,11 @@ INDEX_BODY = {
 
 class ProjectionError(Exception):
     """OpenSearch didn't do all of the work. The message never contains document content."""
+
+
+def connect_opensearch(settings: Settings) -> OpenSearch:
+    """A client for the commands and the worker. The caller closes it."""
+    return OpenSearch(hosts=[settings.opensearch_url], max_retries=0)
 
 
 def quiet_opensearch_logs() -> None:

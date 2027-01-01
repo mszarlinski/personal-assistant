@@ -1,4 +1,5 @@
 import os
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -236,3 +237,29 @@ def test_empty_group_warning_says_nobody_sees_the_folder_only_if_that_is_true(tm
     assert alone == [
         "group 'typo' named by folder '.' of 'd' has no members: nobody sees the folder"
     ]
+
+
+@pytest.mark.parametrize("folder", ["money", "money/2026", "elsewhere", "gone"])
+def test_rejects_an_access_folder_that_leads_through_a_link(tmp_path, folder):
+    """Files are listed by their real path, so such a mapping would never apply to them."""
+    (tmp_path / "root" / "finance" / "2026").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    os.symlink("finance", tmp_path / "root" / "money")
+    os.symlink(tmp_path / "outside", tmp_path / "root" / "elsewhere")
+    os.symlink("nowhere", tmp_path / "root" / "gone")
+    access = {".": ["everyone"], folder: ["finance"]}
+    rejects(tmp_path, f"'{folder}'.*link.*real folder", access=access)
+
+
+def test_a_real_access_folder_may_be_written_in_another_case_or_accent_form(tmp_path):
+    (tmp_path / "root" / "Zażółć").mkdir(parents=True)
+    for folder in ("Zażółć", "ZAŻÓŁĆ", unicodedata.normalize("NFD", "zażółć")):
+        c = parse(tmp_path, access={folder: ["finance"]}).connections[0]
+        assert c.access_for(f"{c.root}/Zażółć/a.md") == ["group:finance"]
+
+
+def test_an_access_folder_below_a_linked_root_is_accepted(tmp_path):
+    (tmp_path / "real" / "finance").mkdir(parents=True)
+    os.symlink(tmp_path / "real", tmp_path / "link")
+    files = [{"name": "docs", "root": "link", "access": {"finance": ["finance"]}}]
+    assert parse(tmp_path, files=files).warnings == []
