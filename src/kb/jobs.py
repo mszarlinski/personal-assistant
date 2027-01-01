@@ -30,6 +30,14 @@ def enqueue(conn: psycopg.Connection, kind: str, *document_ids: UUID) -> None:
     )
 
 
+def drop_waiting_ingests(conn: psycopg.Connection, document_ids: list[UUID]) -> None:
+    """Delete the queued and failed ingest jobs of these documents, but not running ones."""
+    conn.execute(
+        "delete from jobs where kind = 'ingest' and state <> 'running' and document_id = any(%s)",
+        (document_ids,),
+    )
+
+
 def claim(conn: psycopg.Connection, kind: str) -> Job | None:
     """Mark the next due job as running and commit, so no transaction is open while it is done.
 

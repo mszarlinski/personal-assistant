@@ -10,7 +10,7 @@ from kb.apply import load_company, load_private, purge_documents
 from kb.connectors.base import Item, Listing, RetryLater
 from kb.connectors.filesystem import FilesystemConnector
 from kb.db import document_id
-from kb.jobs import enqueue
+from kb.jobs import drop_waiting_ingests, enqueue
 from kb.paths import is_under
 
 log = logging.getLogger(__name__)
@@ -141,10 +141,7 @@ def _store(
         reread += [r["document_id"] for r in failed]
 
     # Start afresh: an earlier failure and its delay say nothing about the file as it is now.
-    conn.execute(
-        "delete from jobs where kind = 'ingest' and state <> 'running' and document_id = any(%s)",
-        (reread,),
-    )
+    drop_waiting_ingests(conn, reread)
     enqueue(conn, "ingest", *reread)
 
     removed = [

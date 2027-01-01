@@ -7,7 +7,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from kb.company import Company
-from kb.jobs import enqueue
+from kb.jobs import drop_waiting_ingests, enqueue
 from kb.private_rules import PrivateRules
 
 
@@ -52,10 +52,7 @@ def queue_projection(conn: psycopg.Connection, ids: list[UUID]) -> None:
 def purge_documents(conn: psycopg.Connection, ids: list[UUID]) -> None:
     """Keep only the id, connection, state and version of each document; drop its content."""
     conn.execute("delete from chunks where document_id = any(%s)", (ids,))
-    conn.execute(
-        "delete from jobs where kind = 'ingest' and state <> 'running' and document_id = any(%s)",
-        (ids,),
-    )
+    drop_waiting_ingests(conn, ids)
     rows = conn.execute(
         "update documents set state = 'purged', source_id = null, title = null, link = null,"
         " modified_at = null, seen_fingerprint = null, reason = null, access = '{}',"
