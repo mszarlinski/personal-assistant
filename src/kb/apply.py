@@ -46,8 +46,7 @@ def _store(conn: psycopg.Connection, kind: str, body: dict) -> int:
 
 
 def queue_projection(conn: psycopg.Connection, ids: list[UUID]) -> None:
-    for document in ids:
-        enqueue(conn, "project", document)
+    enqueue(conn, "project", *ids)
 
 
 def purge_documents(conn: psycopg.Connection, ids: list[UUID]) -> None:
@@ -100,10 +99,9 @@ def apply_company(conn: psycopg.Connection, company: Company) -> ApplyResult:
             if r["connection"] in by_name:
                 access = by_name[r["connection"]].access_for(r["source_id"] or "")
                 if access != r["access"]:
-                    conn.execute(
-                        "update documents set access = %s, version = version + 1 where id = %s",
-                        (access, r["id"]),
-                    )
-                    changed.append(r["id"])
-        queue_projection(conn, changed)
+                    changed.append((access, r["id"]))
+        conn.cursor().executemany(
+            "update documents set access = %s, version = version + 1 where id = %s", changed
+        )
+        queue_projection(conn, [doc for _, doc in changed])
     return ApplyResult(revision, len(removed))

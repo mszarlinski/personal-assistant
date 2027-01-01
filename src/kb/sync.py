@@ -91,7 +91,10 @@ def _set_status(conn: psycopg.Connection, name: str, status: str, detail: str | 
 def _store(
     conn: psycopg.Connection, connection: str, listing: Listing, retry_failed: bool
 ) -> tuple[int, int, int]:
-    """Apply the listing; return how many documents were added, changed and removed."""
+    """Apply the listing; return how many documents were added, changed and removed.
+
+    Writes in bulk: applying private rules waits until this transaction ends.
+    """
     rows = conn.execute(
         "select id, source_id, state, seen_fingerprint, access from documents"
         " where connection = %s order by id for update",
@@ -99,33 +102,36 @@ def _store(
     ).fetchall()
     stored = {r["id"]: r for r in rows}
     items = {document_id(connection, i.source_id): i for i in listing.items}
-    added, changed, reread = 0, 0, []
+    new, new_content, new_access, restored = [], [], [], []
+    changed = 0
     for doc, item in items.items():
         old = stored.get(doc)
         if old is None or old["state"] == "purged":
-            _add(conn, doc, connection, item)
+            new.append((doc, item))
             if old:
-                enqueue(conn, "project", doc)
-            added += 1
-            reread.append(doc)
+                restored.append(doc)
             continue
-        new_content = item.fingerprint != old["seen_fingerprint"]
-        new_access = item.access != old["access"]
-        if new_content:
-            conn.execute(
-                "update documents set seen_fingerprint = %s, modified_at = %s, link = %s"
-                " where id = %s",
-                (item.fingerprint, item.modified_at, item.link, doc),
-            )
-            reread.append(doc)
-        if new_access:
-            conn.execute(
-                "update documents set access = %s, version = version + 1 where id = %s",
-                (item.access, doc),
-            )
-            enqueue(conn, "project", doc)
-        changed += new_content or new_access
+        content_changed = item.fingerprint != old["seen_fingerprint"]
+        access_changed = item.access != old["access"]
+        if content_changed:
+            new_content.append((doc, item))
+        if access_changed:
+            new_access.append((doc, item))
+        changed += content_changed or access_changed
 
+    _add(conn, connection, new)
+    cursor = conn.cursor()
+    cursor.executemany(
+        "update documents set seen_fingerprint = %s, modified_at = %s, link = %s where id = %s",
+        [(i.fingerprint, i.modified_at, i.link, doc) for doc, i in new_content],
+    )
+    cursor.executemany(
+        "update documents set access = %s, version = version + 1 where id = %s",
+        [(i.access, doc) for doc, i in new_access],
+    )
+    enqueue(conn, "project", *restored, *[doc for doc, _ in new_access])
+
+    reread = [doc for doc, _ in new + new_content]
     if retry_failed:
         failed = conn.execute(
             "select document_id from jobs"
@@ -139,8 +145,7 @@ def _store(
         "delete from jobs where kind = 'ingest' and state <> 'running' and document_id = any(%s)",
         (reread,),
     )
-    for doc in reread:
-        enqueue(conn, "ingest", doc)
+    enqueue(conn, "ingest", *reread)
 
     removed = [
         r["id"]
@@ -150,27 +155,22 @@ def _store(
         and not _is_unreadable(r["source_id"], listing.unreadable)
     ]
     purge_documents(conn, removed)
-    return added, changed, len(removed)
+    return len(new), changed, len(removed)
 
 
-def _add(conn: psycopg.Connection, doc: UUID, connection: str, item: Item) -> None:
-    """Insert a document, or restore a purged one."""
-    conn.execute(
+def _add(conn: psycopg.Connection, connection: str, new: list[tuple[UUID, Item]]) -> None:
+    """Insert documents, or restore purged ones."""
+    conn.cursor().executemany(
         "insert into documents"
         " (id, connection, source_id, link, modified_at, seen_fingerprint, state, access)"
         " values (%s, %s, %s, %s, %s, %s, 'pending', %s)"
         " on conflict (id) do update set source_id = excluded.source_id, link = excluded.link,"
         " modified_at = excluded.modified_at, seen_fingerprint = excluded.seen_fingerprint,"
         " state = 'pending', access = excluded.access, version = documents.version + 1",
-        (
-            doc,
-            connection,
-            item.source_id,
-            item.link,
-            item.modified_at,
-            item.fingerprint,
-            item.access,
-        ),
+        [
+            (doc, connection, i.source_id, i.link, i.modified_at, i.fingerprint, i.access)
+            for doc, i in new
+        ],
     )
 
 

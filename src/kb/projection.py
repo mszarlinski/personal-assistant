@@ -174,8 +174,7 @@ def rebuild(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> int:
         create_index(os_client, index)
         # Documents are locked before jobs, as everywhere, so that this can't deadlock.
         rows = conn.execute("select id from documents order by id for key share").fetchall()
-        for row in rows:
-            enqueue(conn, "project", row["id"])
+        enqueue(conn, "project", *[row["id"] for row in rows])
     return len(rows)
 
 
