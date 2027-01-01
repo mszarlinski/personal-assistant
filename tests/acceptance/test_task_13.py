@@ -192,17 +192,24 @@ def test_AT_13_1_one_command_compares_search_with_the_saved_baseline(collection,
 
 @pytest.mark.parametrize("broken", ["folder access", "private rules"])
 def test_AT_13_2_a_forbidden_result_fails_whatever_the_scores(collection, monkeypatch, broken):
-    """Goal 1: no leaks. If any user is shown a forbidden document, the command fails."""
+    """Goal 1: no leaks. If any user is shown a forbidden document, the command fails. Leaks are
+    checked on all questions, also when only one split is scored."""
     collection.write("finance/fund.md", "The marmot fund holds 12 coins.")
     collection.write("hr/pay.md", "The heron earns 7 coins.")
+    # Broken folder access shows only the first of these, a `check` question. Broken private rules
+    # show only the second, a `tune` question.
     collection.ask("en", "marmot", "none", user="bruno", forbidden=["finance/fund.md"])
     collection.ask("pl", "heron", "none", user="ana", forbidden=["hr/pay.md"])
     collection.ask("en", "otter", "forms", relevant=["otter.md"])
+    collection.ask("en", "digs", "exact", relevant=["badger.md"])
+    collection.ask("pl", "mieszka", "exact", relevant=["bobr.md"])
     collection.write("otter.md", "Nothing yet.")
     collection.passes("--save")
     # Better than the baseline from now on, so nothing but the leak can fail the command.
     collection.write("otter.md", "An otter swims here.")
-    collection.passes()
+    splits = (["--split", "tune"], ["--split", "check"])
+    for options in ([], *splits):
+        collection.passes(*options)
 
     for name, value in collection.env.items():
         monkeypatch.setenv(name, value)
@@ -214,7 +221,7 @@ def test_AT_13_2_a_forbidden_result_fails_whatever_the_scores(collection, monkey
             patch.setattr(FileConnection, "access_for", lambda self, path: list(everyone))
         else:
             patch.setattr(PrivateRules, "is_private", lambda self, path: False)
-        for options in ([], ["--save"]):
+        for options in ([], *splits, ["--save"]):
             result = CliRunner().invoke(app, ["eval", str(collection.folder), *options])
             assert result.exit_code == 1, result.output
             assert result.exception is None or isinstance(result.exception, SystemExit)
