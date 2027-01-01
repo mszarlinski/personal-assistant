@@ -137,6 +137,13 @@ class Company:
         members = {g for u in company.users.values() for g in u.groups}
         for c in company.connections:
             for folder, groups in c.access.items():
+                path = posixpath.normpath(posixpath.join(c.root, folder))
+                # Files are listed by their real path, so they would never match a link's path.
+                if normalise(os.path.realpath(path)) != normalise(path):
+                    raise ConfigError(
+                        f"access folder {folder!r} of connection {c.name!r} is or passes through"
+                        " a link; name the real folder instead"
+                    )
                 nobody = ": nobody sees the folder" if members.isdisjoint(groups) else ""
                 for g in groups:
                     if g not in members:
@@ -144,7 +151,7 @@ class Company:
                             f"group {g!r} named by folder {folder!r} of {c.name!r} has no members"
                             + nobody
                         )
-                if not os.path.isdir(posixpath.join(c.root, folder)):
+                if not os.path.isdir(path):
                     company.warnings.append(
                         f"folder {folder!r} of connection {c.name!r} does not exist on disk"
                     )
