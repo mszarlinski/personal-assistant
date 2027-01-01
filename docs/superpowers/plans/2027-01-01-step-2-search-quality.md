@@ -45,7 +45,7 @@ All of step 1's constraints still apply. In addition:
 - Write simple code: plain functions and small dataclasses. The import-rule test is extended, not relaxed.
 - Normal use first. Failure handling goes to `docs/backlog.md`, except leaks.
 
-The acceptance loop from step 1's plan applies unchanged.
+**Acceptance tests come first.** Before any task of a pull request is built, the acceptance tests of all its tasks are written by an agent that won't build them, reviewed against the design, and locked. Each task's Step 0 is then only: run them and see them fail for the expected reason. Otherwise the acceptance loop from step 1's plan applies unchanged.
 
 ## One locked test must change
 
