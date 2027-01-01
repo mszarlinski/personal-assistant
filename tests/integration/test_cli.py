@@ -3,6 +3,7 @@
 import dataclasses
 import os
 import signal
+import socket
 
 import httpx
 import pytest
@@ -394,6 +395,23 @@ def test_worker_stops_on_a_signal(conn, os_client, settings, tmp_path, sign):
         p.send_signal(sign)
         assert p.wait(5) == 0
     assert "worker_stopped" in log.read_text() and "Traceback" not in log.read_text()
+
+
+def test_a_taken_api_port_is_one_line(settings, kb_command, monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        monkeypatch.setenv("KB_API_PORT", str(taken.getsockname()[1]))
+        assert "KB_API_PORT" in kb_command("api", fails=True)
+
+
+@pytest.mark.parametrize("sign", [signal.SIGINT, signal.SIGTERM])
+def test_the_api_listens_on_this_machine_only_and_stops_on_a_signal(settings, tmp_path, sign):
+    settings = dataclasses.replace(settings, api_port=free_port())
+    log = tmp_path / "log"
+    with process(settings, log, "api") as p:
+        until(20, lambda: f"http://127.0.0.1:{settings.api_port}" in log.read_text())
+        p.send_signal(sign)
+        p.wait(5)
+    assert "Traceback" not in log.read_text()
 
 
 def test_the_api_never_logs_urls(conn, settings, tmp_path):

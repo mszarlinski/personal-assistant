@@ -3,6 +3,7 @@
 import logging
 import os
 import signal
+import socket
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -273,8 +274,17 @@ def worker() -> None:
 def api() -> None:
     """Serve the search API on this machine until stopped with Ctrl-C."""
     settings = _settings()
+    try:
+        listener = socket.create_server((HOST, settings.api_port))
+    except OSError:
+        raise Problem(
+            f"Port {settings.api_port} can't be used; it may be taken. Set KB_API_PORT to another."
+        ) from None
     # The access log would record full URLs, and with them a query sent there by mistake.
-    uvicorn.run(create_app(settings), host=HOST, port=settings.api_port, access_log=False)
+    config = uvicorn.Config(create_app(settings), access_log=False)
+    typer.echo(f"Listening on http://{HOST}:{settings.api_port}. Stop with Ctrl-C.")
+    with listener:
+        uvicorn.Server(config).run(sockets=[listener])
 
 
 @app.command()
