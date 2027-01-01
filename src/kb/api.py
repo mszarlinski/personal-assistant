@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from kb.db import connect
 from kb.paths import ConfigError
+from kb.projection import quiet_opensearch_logs
 from kb.search import InvalidQuery, UnknownUser, search
 from kb.settings import Settings
 from kb.tokens import InvalidToken, verify
@@ -29,9 +30,7 @@ class SearchRequest(BaseModel):
 
 
 def create_app(settings: Settings) -> FastAPI:
-    # The opensearch library logs whole request bodies, which hold queries, at DEBUG and INFO.
-    for name in ("opensearch", "opensearchpy"):  # its loggers have both names
-        logging.getLogger(name).setLevel(logging.ERROR)
+    quiet_opensearch_logs()
     os_client = OpenSearch(
         hosts=[settings.opensearch_url], timeout=TIMEOUT, max_retries=0, retry_on_timeout=False
     )

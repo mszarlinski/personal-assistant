@@ -1,5 +1,6 @@
 """Make OpenSearch match Postgres. The index is a copy that can be rebuilt at any time."""
 
+import logging
 from uuid import UUID
 
 import psycopg
@@ -55,6 +56,12 @@ INDEX_BODY = {
 
 class ProjectionError(Exception):
     """OpenSearch didn't do all of the work. The message never contains document content."""
+
+
+def quiet_opensearch_logs() -> None:
+    """Keep documents and queries out of the logs: the library logs whole requests below ERROR."""
+    for name in ("opensearch", "opensearchpy"):  # its loggers have both names
+        logging.getLogger(name).setLevel(logging.ERROR)
 
 
 def create_index(os_client: OpenSearch, name: str) -> None:
