@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+MAX_BYTES = 10 * 1024 * 1024  # larger files are skipped
+
 
 @dataclass(frozen=True)
 class Item:

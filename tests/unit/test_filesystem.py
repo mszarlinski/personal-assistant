@@ -11,9 +11,8 @@ import pytest
 from unit.connector_contract import ConnectorContract
 
 from kb.company import FileConnection
-from kb.connectors.base import ItemGone, ItemPrivate, ItemUnreadable, RetryLater
+from kb.connectors.base import MAX_BYTES, ItemGone, ItemPrivate, ItemUnreadable, RetryLater
 from kb.connectors.filesystem import FilesystemConnector
-from kb.content import MAX_BYTES
 from kb.private_rules import PrivateRules
 
 
