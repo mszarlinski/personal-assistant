@@ -397,6 +397,19 @@ def test_worker_stops_on_a_signal(conn, os_client, settings, tmp_path, sign):
     assert "worker_stopped" in log.read_text() and "Traceback" not in log.read_text()
 
 
+def test_a_worker_stuck_on_a_silent_service_is_ended(conn, settings, tmp_path):
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        silent.settimeout(20)
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}"
+        log = tmp_path / "log"
+        with process(dataclasses.replace(settings, opensearch_url=url), log, "worker") as p:
+            waiting, _ = silent.accept()
+            with waiting:
+                p.send_signal(signal.SIGTERM)
+                assert p.wait(15) == 1
+    assert "kb index rebuild" in log.read_text() and "Traceback" not in log.read_text()
+
+
 def test_a_taken_api_port_is_one_line(settings, kb_command, monkeypatch):
     with socket.create_server(("127.0.0.1", 0)) as taken:
         monkeypatch.setenv("KB_API_PORT", str(taken.getsockname()[1]))

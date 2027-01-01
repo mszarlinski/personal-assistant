@@ -254,9 +254,13 @@ def worker() -> None:
     logging.getLogger("kb").setLevel(logging.INFO)
     stop = threading.Event()
 
+    def give_up() -> None:
+        typer.echo("The worker was still busy and was ended. Run `kb index rebuild`.", err=True)
+        os._exit(1)
+
     def request_stop(*_) -> None:
         stop.set()
-        timer = threading.Timer(STOP_TIMEOUT, os._exit, (1,))
+        timer = threading.Timer(STOP_TIMEOUT, give_up)
         timer.daemon = True
         timer.start()
 
