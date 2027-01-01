@@ -39,3 +39,28 @@ What the example command needs behind the chat interface. It is a separate featu
 - Reporting files with no readable text as left out, so that a total is never silently incomplete.
 - Running as a background job with progress, because a local model needs a while for many files.
 - Which commands exist. Read-only ones such as "summarise" fit the current design; anything that changes files does not.
+
+## Failure handling for step 1
+
+The first pull request covers normal use, plus every permission and private-file check. These cases come in later pull requests.
+
+**Show problems**
+
+- `kb status` doesn't show waiting work, or index updates that keep failing. Only the worker's output does.
+
+**Test, and fix where needed**
+
+- A full disk, for Postgres, OpenSearch and the worker.
+- The computer sleeping or losing power during an import.
+- A Postgres server that freezes completely: requests can hang until the API is restarted.
+- A very slow OpenSearch: one search can take longer than 10 seconds.
+- `kb worker` exits if Postgres or OpenSearch is down when it first starts.
+
+**Known gaps**
+
+- A write to OpenSearch that stalls for over two minutes can put purged text back in the index. Search still hides it, and `kb index rebuild` removes it. A regular comparison of the index with Postgres would find it.
+- An edited file can wait up to 10 minutes if an earlier attempt to read it fails at the same moment.
+- A file can stay marked as failed after some outages until it is edited.
+- A file that crashes the worker is tried first again after every restart.
+- If a disk is removed but its empty folder stays behind, its documents are removed from search until it returns.
+- Linux: some files with accented names are listed but can't be read.
