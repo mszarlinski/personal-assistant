@@ -111,6 +111,7 @@ Import rules to add: `embedding` may use `settings`; `ingest` may also use `embe
 | AT-11.2 | A scanned, encrypted or damaged file is skipped with its own reason and doesn't stop the others | Content processing |
 | AT-11.3 | A file skipped as unsupported before an update is read after it, without being touched | Sync |
 | AT-11.4 | A private PDF is never opened | Private files |
+| AT-11.5 | Reading a file never writes its content, name or path to a log, whatever library reads it | Private data |
 
 - [ ] **Step 0: Write and lock the acceptance tests**, following the acceptance loop
 - [ ] **Step 1: Create the test files** with a documented script run through `uv run --with fpdf2`: a Polish invoice PDF with a table, a two-page English PDF, an image-only PDF, an encrypted PDF, a truncated PDF, a Word file with headings and a table, and a workbook with two sheets, a formula with a stored value, a date and empty rows
@@ -260,7 +261,7 @@ Dictionary: LibreOffice `dictionaries` commit `c78220a23be17268eb08040fdeb5f8177
 
 - [ ] **Step 0: Write and lock the acceptance tests**
 - [ ] **Step 1: Mount the dictionary** read-only at `/usr/share/opensearch/config/hunspell/pl_PL`. The running container must be recreated; agree the moment with the controller
-- [ ] **Step 2: Write the failing tests.** Word groups: `faktura faktury fakturze fakturę faktur fakturami`, `umowa umowy umowie umowę umów`, `urlop urlopu urlopy urlopów urlopem`, `pracownik pracownika pracownicy pracowników`, `hasło hasła haseł hasłem`, `sieć sieci siecią`, `invoice invoices`, `policy policies`, `leave leaves`. Test each pair both ways, in titles, bodies and PDF text, with accents stored either way
+- [ ] **Step 2: Write the failing tests.** Word groups: `faktura faktury fakturze fakturę faktur fakturami`, `umowa umowy umowie umowę umów`, `urlop urlopu urlopy urlopów urlopem`, `pracownik pracownika pracownicy pracowników`, `hasło hasła haseł hasłem`, `sieć sieci siecią`, `invoice invoices`, `policy policies`. Test each pair both ways, in titles, bodies and PDF text, with accents stored either way
 - [ ] **Step 3: Implement the analyser.** `forms`: `standard` tokenizer, `lowercase`, `hunspell` (`pl_PL`, `dedup`), `kstem`, `asciifolding`, `unique` on the same position. The dictionary needs composed accents, so normalise text and titles to NFC in `project` and queries in `search`
 - [ ] **Step 4: Implement the query.** Two `cross_fields` clauses in a `should`, at least one required: the exact fields with boost 2, the `forms` fields with boost 1. Filter, collapse, paging and the Postgres check stay as they are
 - [ ] **Step 5: Snippets.** If no query word occurs exactly, centre on the first word that shares its first `max(4, length - 3)` letters, accents folded
