@@ -8,3 +8,6 @@ __pycache__/
 
 # Invented files for trying things out locally
 /local_test/
+
+# Handbook pages for the evaluation: scripts/fetch-handbook downloads them
+/eval/*/downloaded/

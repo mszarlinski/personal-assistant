@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Download the handbook pages named in eval/handbook/pages.txt to eval/handbook/downloaded.
+
+Pages come from GitLab's public API at one fixed commit, one at a time. A page that is already
+there is skipped, so an interrupted download continues where it stopped. Nothing is committed:
+git ignores the folder. The handbook's licence is kept beside the pages.
+"""
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+COMMIT = "600cc7ed1631eb38f44a48a441d3ab2c19f9535c"
+API = "https://gitlab.com/api/v4/projects/gitlab-com%2Fcontent-sites%2Fhandbook/repository/files"
+FOLDER = Path(__file__).resolve().parents[1] / "eval" / "handbook"
+PAUSE = 0.5  # seconds between requests
+ATTEMPTS = 4
+
+
+def download(path: str) -> bytes:
+    url = f"{API}/{urllib.parse.quote(path, safe='')}/raw?ref={COMMIT}"
+    request = urllib.request.Request(url, headers={"User-Agent": "kb-eval"})
+    attempt = 1
+    while True:
+        time.sleep(PAUSE)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read()
+        except OSError as e:  # includes HTTP errors and timeouts
+            status = getattr(e, "code", None)
+            if attempt == ATTEMPTS or (status and status != 429 and status < 500):
+                raise
+        time.sleep(10 * attempt)
+        attempt += 1
+
+
+def main() -> int:
+    lines = (FOLDER / "pages.txt").read_text(encoding="utf-8").splitlines()
+    pages = [line for line in lines if line and not line.startswith("#")]
+    wanted = {"LICENSE": "LICENSE"} | {page: f"content/handbook/{page}" for page in pages}
+    new = failed = 0
+    for name, source in wanted.items():
+        target = FOLDER / "downloaded" / name
+        if target.is_file():
+            continue
+        try:
+            body = download(source)
+        except OSError as e:
+            print(f"{name}: {e}", file=sys.stderr)
+            failed += 1
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".partial")
+        partial.write_bytes(body)
+        partial.replace(target)  # a page is either complete or missing
+        new += 1
+    print(f"{len(pages)} pages: {new} files downloaded, {failed} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
