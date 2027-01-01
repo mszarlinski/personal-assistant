@@ -2,6 +2,7 @@ import dataclasses
 import logging
 import socket
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -266,7 +267,8 @@ def test_the_opensearch_loggers_stay_quiet_whatever_the_root_level(settings, wor
     caplog.set_level(logging.DEBUG)
     client = TestClient(create_app(settings))
     assert search(client, auth(settings)).status_code == 200
-    assert search(TestClient(create_app(down(settings, opensearch=True))), auth(settings))
+    outage = search(TestClient(create_app(down(settings, opensearch=True))), auth(settings))
+    assert outage.status_code == 503
     for name in ("opensearch", "opensearchpy", "opensearchpy.trace"):
         assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING
     assert "budgetquokka" not in caplog.text
@@ -294,3 +296,32 @@ def test_the_api_does_not_leave_a_transaction_open(settings, world):
             " and query not like '%%pg_stat_activity%%'"
         ).fetchone()[0]
     assert busy == 0
+
+
+def test_a_stuck_query_times_out_instead_of_taking_every_thread(settings, world):
+    client = TestClient(create_app(settings))
+    headers = auth(settings)
+    with psycopg.connect(settings.database_url) as locker:
+        locker.execute("lock table memberships in access exclusive mode")
+        started = time.monotonic()
+        with ThreadPoolExecutor(max_workers=50) as pool:
+            searches = [pool.submit(search, client, headers) for _ in range(45)]
+            health = pool.submit(client.get, "/health")
+            codes = [f.result().status_code for f in searches]
+            health = health.result()
+        assert time.monotonic() - started < 10
+        locker.rollback()
+    assert codes == [503] * 45
+    assert (health.status_code, health.json()) == (200, {"postgres": True, "opensearch": True})
+
+
+def test_parallel_searches_do_not_overflow_the_opensearch_pool(settings, world, caplog):
+    client = TestClient(create_app(settings))
+    headers = auth(settings)
+    with ThreadPoolExecutor(max_workers=40) as pool:
+        codes = [
+            f.result().status_code
+            for f in [pool.submit(search, client, headers) for _ in range(80)]
+        ]
+    assert codes == [200] * 80
+    assert "pool is full" not in caplog.text

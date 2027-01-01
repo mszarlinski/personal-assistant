@@ -1,6 +1,7 @@
 """The HTTP API. The user always comes from a signed token."""
 
 import logging
+from contextlib import closing
 from typing import Annotated
 
 import psycopg
@@ -21,6 +22,7 @@ from kb.tokens import InvalidToken, verify
 log = logging.getLogger("kb.api")
 
 TIMEOUT = 3  # seconds to connect to, or wait for, a service; an outage must be reported quickly
+WORKERS = 40  # the threads that run the endpoints
 
 
 class SearchRequest(BaseModel):
@@ -32,10 +34,13 @@ class SearchRequest(BaseModel):
 def create_app(settings: Settings) -> FastAPI:
     quiet_opensearch_logs()
     os_client = OpenSearch(
-        hosts=[settings.opensearch_url], timeout=TIMEOUT, max_retries=0, retry_on_timeout=False
+        hosts=[settings.opensearch_url], timeout=TIMEOUT, max_retries=0, pool_maxsize=WORKERS
     )
     # The interactive docs pages load scripts from an outside server.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    def unauthorized() -> HTTPException:
+        return HTTPException(401, "unauthorized", {"WWW-Authenticate": "Bearer"})
 
     def user_id(authorization: Annotated[str | None, Header()] = None) -> str:
         scheme, _, token = (authorization or "").partition(" ")
@@ -44,10 +49,12 @@ def create_app(settings: Settings) -> FastAPI:
                 raise InvalidToken("invalid token")
             return verify(settings.token_secret, token.strip())
         except InvalidToken:
-            raise HTTPException(401, "unauthorized", {"WWW-Authenticate": "Bearer"}) from None
+            raise unauthorized() from None
 
     def open_db() -> psycopg.Connection:
-        return connect(settings, connect_timeout=TIMEOUT)
+        # A query that gets stuck, for example behind a lock, must not hold a thread for ever.
+        options = f"-c statement_timeout={TIMEOUT * 1000}"
+        return connect(settings, connect_timeout=TIMEOUT, options=options)
 
     @app.middleware("http")
     async def hide_unexpected_errors(request: Request, call_next):
@@ -64,40 +71,31 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/search")
     def post_search(body: SearchRequest, user: Annotated[str, Depends(user_id)]):
         try:
-            conn = open_db()
-            try:
+            with closing(open_db()) as conn:
                 results = search(conn, os_client, settings.index_name, user, body.query, body.limit)
-            finally:
-                conn.close()
         except UnknownUser:
-            raise HTTPException(401, "unauthorized", {"WWW-Authenticate": "Bearer"}) from None
+            raise unauthorized() from None
         except InvalidQuery as e:
             raise HTTPException(422, str(e)) from None
-        except Exception as e:
-            if not _is_outage(e):
-                raise
-            log.warning("search_unavailable %s", type(e).__name__)
+        except (OSError, psycopg.Error, ConfigError, OpenSearchException) as e:
+            log.warning(
+                "search_unavailable %s", type(e).__name__
+            )  # the message can quote the query
             raise HTTPException(503, "search_unavailable") from None
-        return {"results": [vars(r) for r in results]}
+        return {"results": results}
 
     @app.get("/connections")
     def get_connections(user: Annotated[str, Depends(user_id)]):
         try:
-            conn = open_db()
-            try:
+            with closing(open_db()) as conn:
                 if not conn.execute("select 1 from users where id = %s", (user,)).fetchone():
-                    raise HTTPException(401, "unauthorized", {"WWW-Authenticate": "Bearer"})
+                    raise unauthorized()
                 rows = conn.execute(
                     "select name, status, detail, last_success_at from connections order by name"
                 ).fetchall()
-            finally:
-                conn.close()
         except psycopg.Error as e:
             log.warning("connections_unavailable %s", type(e).__name__)
             raise HTTPException(503, "unavailable") from None
-        for row in rows:
-            at = row["last_success_at"]
-            row["last_success_at"] = at.isoformat() if at else None
         return {"connections": rows}
 
     @app.get("/health")
@@ -108,18 +106,10 @@ def create_app(settings: Settings) -> FastAPI:
     return app
 
 
-def _is_outage(e: Exception) -> bool:
-    """Whether a failed search is a service problem; the messages can quote the query."""
-    return isinstance(e, OSError | psycopg.Error | ConfigError | OpenSearchException)
-
-
 def _postgres_up(open_db) -> bool:
     try:
-        conn = open_db()
-        try:
+        with closing(open_db()) as conn:
             conn.execute("select 1")
-        finally:
-            conn.close()
     except Exception:  # noqa: BLE001  # any failure means the service is down
         return False
     return True

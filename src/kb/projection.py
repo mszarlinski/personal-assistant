@@ -59,7 +59,11 @@ class ProjectionError(Exception):
 
 
 def quiet_opensearch_logs() -> None:
-    """Keep documents and queries out of the logs: the library logs whole requests below ERROR."""
+    """Keep documents and queries out of the logs.
+
+    The library logs whole requests at DEBUG and INFO, and its WARNING records carry exception text
+    that can quote a query, so only ERROR is allowed.
+    """
     for name in ("opensearch", "opensearchpy"):  # its loggers have both names
         logging.getLogger(name).setLevel(logging.ERROR)
 
