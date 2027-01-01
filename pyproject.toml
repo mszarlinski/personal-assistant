@@ -1,7 +1,7 @@
 [project]
 name = "kb"
 version = "0.1.0"
-description = "Add your description here"
+description = "Search company files by keyword, with permissions and private files respected"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

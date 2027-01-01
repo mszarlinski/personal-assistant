@@ -78,9 +78,8 @@ def create_app(settings: Settings) -> FastAPI:
         except InvalidQuery as e:
             raise HTTPException(422, str(e)) from None
         except (OSError, psycopg.Error, ConfigError, OpenSearchException) as e:
-            log.warning(
-                "search_unavailable %s", type(e).__name__
-            )  # the message can quote the query
+            # The message can quote the query.
+            log.warning("search_unavailable %s", type(e).__name__)
             raise HTTPException(503, "search_unavailable") from None
         return {"results": results}
 
