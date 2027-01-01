@@ -137,11 +137,12 @@ class Company:
         members = {g for u in company.users.values() for g in u.groups}
         for c in company.connections:
             for folder, groups in c.access.items():
+                nobody = ": nobody sees the folder" if members.isdisjoint(groups) else ""
                 for g in groups:
                     if g not in members:
                         company.warnings.append(
-                            f"group {g!r} named by folder {folder!r} of {c.name!r} has no members:"
-                            " nobody sees it"
+                            f"group {g!r} named by folder {folder!r} of {c.name!r} has no members"
+                            + nobody
                         )
                 if not os.path.isdir(posixpath.join(c.root, folder)):
                     company.warnings.append(

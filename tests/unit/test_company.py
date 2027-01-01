@@ -222,3 +222,17 @@ def test_roots_written_through_the_data_volume_overlap(tmp_path):
     (tmp_path / "root" / "x").mkdir(parents=True)
     if os.path.isdir("/System/Volumes/Data"):
         rejects(tmp_path, "overlap", files=files)
+
+
+def test_empty_group_warning_says_nobody_sees_the_folder_only_if_that_is_true(tmp_path):
+    (tmp_path / "docs").mkdir()
+    text = (
+        "users:\n  ana: {email: a@example.com, groups: [staff]}\n"
+        "connections:\n  files:\n    - {name: d, root: docs, access: {'.': %s}}\n"
+    )
+    shared = Company.parse(text % "[staff, typo]", tmp_path).warnings
+    assert shared == ["group 'typo' named by folder '.' of 'd' has no members"]
+    alone = Company.parse(text % "[typo]", tmp_path).warnings
+    assert alone == [
+        "group 'typo' named by folder '.' of 'd' has no members: nobody sees the folder"
+    ]
