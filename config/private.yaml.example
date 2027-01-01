@@ -8,8 +8,10 @@
 # Hidden files and key files are always excluded, whatever is listed here.
 private:
   files:
-    - ~/Documents/personal
-    - /srv/company/hr
-    - "**/*salary*"
-    - "**/*.secret.md"
+    - "**/hr"             # every folder named hr
+    - "**/*salary*"       # every file or folder with salary in its name
+    # More examples:
+    # - ~/Documents/personal
+    # - /srv/company/legal
+    # - "**/*.secret.md"
   drive: []   # accepted now, enforced in a later step
