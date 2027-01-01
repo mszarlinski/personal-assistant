@@ -139,7 +139,7 @@ Embeddings are computed by a local model behind an interface, so building the in
 English and Polish must both be supported, in documents, searches and chat **[agreed]**. The details are **[proposed]**.
 
 - **Accents are optional** when searching: `zazolc` finds `zażółć`. This is part of step 1.
-- **Word forms match** in both languages: a search for `faktura` also finds `faktury` and `fakturze`, and `invoice` finds `invoices`. Step 2 adds this to keyword search, keeping exact matches ranked first. Polish needs an OpenSearch plugin, so the image is built locally.
+- **Word forms match** in both languages: a search for `faktura` also finds `faktury` and `fakturze`, and `invoice` finds `invoices`. Step 2 adds this to keyword search, keeping exact matches ranked first. Polish uses a spelling dictionary that OpenSearch can read by itself; its Polish plugin proved unreliable in tests.
 - **The embedding model must be multilingual**, so a question in one language can find a document in the other.
 - **Chat answers in the language of the question**, whatever the language of the sources. Citations show the original text.
 - **The chat model is chosen on both languages.** Small models are often weaker in Polish, so its scores are reported separately and a model that fails in Polish isn't chosen.
