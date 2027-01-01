@@ -11,6 +11,43 @@ This is the first of several steps. The [design](docs/superpowers/specs/2026-12-
 
 > **Keep your own files outside this folder**, and also anything derived from them, such as search results, logs or copies of the database. If you use an AI coding assistant in this project, it sends what it reads here to its provider. The files in `sample/` are invented and safe to share.
 
+## How it works
+
+```mermaid
+flowchart LR
+    folders[("Your folders")]
+    config["Config files"]
+
+    subgraph worker["kb worker"]
+        read["Scan and read"]
+        update["Update index"]
+    end
+
+    postgres[("Postgres")]
+    opensearch[("OpenSearch")]
+
+    subgraph api["kb api"]
+        search["Search"]
+    end
+
+    person(["Person"])
+
+    folders --> read --> postgres
+    config -->|apply| postgres
+    postgres --> update --> opensearch
+    opensearch -->|1 candidates| search
+    postgres -->|2 final check| search
+    search <-->|token| person
+```
+
+- **The worker scans your folders** and stores each file's text and permissions in Postgres. It checks the private rules before opening a file, and again before storing its text.
+- **Postgres is the truth.** It also holds the applied config, the list of waiting work and a record of searches.
+- **OpenSearch is a copy** that makes searching fast. It can be rebuilt from Postgres at any time.
+- **Every search has two steps.** OpenSearch suggests candidates, then Postgres decides which of them this person may see right now and supplies their text. An outdated index can't reveal anything.
+- **The token says who is searching.** Nothing else in a request can change that.
+
+Everything listens only on your machine.
+
 ## Setup
 
 It has only been tried on macOS so far. You need [Docker](https://docs.docker.com/get-docker/) and [uv](https://docs.astral.sh/uv/). Run every command from this folder.
