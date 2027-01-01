@@ -1,4 +1,4 @@
-from kb.db import document_id, migrate
+from kb.storage.db import document_id, migrate
 
 
 def test_migrate_twice_is_harmless(conn):

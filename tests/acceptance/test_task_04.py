@@ -2,7 +2,7 @@
 
 import pytest
 
-from kb.content import MAX_BYTES, Skip, chunk, parse
+from kb.ingest.content import MAX_BYTES, Skip, chunk, parse
 
 
 def words(text):

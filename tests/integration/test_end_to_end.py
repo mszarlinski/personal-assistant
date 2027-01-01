@@ -10,7 +10,7 @@ from sync_helpers import query
 from typer.testing import CliRunner
 
 from kb.cli import app
-from kb.projection import index_contents
+from kb.search.index import index_contents
 
 
 class Live:

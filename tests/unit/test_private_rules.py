@@ -7,8 +7,8 @@ import yaml
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from kb.paths import ConfigError, normalise
-from kb.private_rules import PrivateRules, is_builtin_excluded
+from kb.access.paths import ConfigError, normalise
+from kb.access.private_rules import PrivateRules, is_builtin_excluded
 
 
 def rules(*files):

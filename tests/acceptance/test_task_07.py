@@ -1,9 +1,9 @@
 """Acceptance tests for Task 7: projecting documents into OpenSearch."""
 
-from kb.apply import purge_documents
-from kb.db import document_id
-from kb.jobs import Job
-from kb.projection import create_index, index_contents, project, rebuild
+from kb.access.apply import purge_documents
+from kb.search.index import create_index, index_contents, project, rebuild
+from kb.storage.db import document_id
+from kb.storage.jobs import Job
 
 
 def add_document(conn, path, chunks, access, state="indexed"):

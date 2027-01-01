@@ -4,7 +4,8 @@ import re
 from dataclasses import dataclass
 from pathlib import PurePath
 
-MAX_BYTES = 10 * 1024 * 1024
+from kb.connectors.base import MAX_BYTES
+
 MAX_TITLE = 200
 SUPPORTED = {".md", ".markdown", ".txt"}
 

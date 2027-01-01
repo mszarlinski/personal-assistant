@@ -5,11 +5,11 @@ import random
 import pytest
 from psycopg.types.json import Jsonb
 
-from kb.db import connect, document_id
-from kb.jobs import Job
-from kb.private_rules import PrivateRules
-from kb.projection import create_index, project
-from kb.search import search
+from kb.access.private_rules import PrivateRules
+from kb.search.index import create_index, project
+from kb.search.query import search
+from kb.storage.db import connect, document_id
+from kb.storage.jobs import Job
 
 
 @pytest.fixture

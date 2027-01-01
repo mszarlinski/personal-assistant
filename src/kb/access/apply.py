@@ -6,9 +6,9 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
-from kb.company import Company
-from kb.jobs import drop_waiting_ingests, enqueue
-from kb.private_rules import PrivateRules
+from kb.access.company import Company
+from kb.access.private_rules import PrivateRules
+from kb.storage.jobs import drop_waiting_ingests, enqueue
 
 
 @dataclass

@@ -13,11 +13,10 @@ from contextlib import closing
 import psycopg
 from opensearchpy import OpenSearch
 
-from kb.apply import load_company
-from kb.db import connect
-from kb.ingest import ingest
-from kb.jobs import claim, finish, requeue_running, retry
-from kb.projection import (
+from kb.access.apply import load_company
+from kb.ingest.reader import ingest
+from kb.ingest.scan import scan
+from kb.search.index import (
     ProjectionError,
     connect_opensearch,
     create_index,
@@ -25,7 +24,8 @@ from kb.projection import (
     quiet_opensearch_logs,
 )
 from kb.settings import Settings
-from kb.sync import scan
+from kb.storage.db import connect
+from kb.storage.jobs import claim, finish, requeue_running, retry
 
 log = logging.getLogger(__name__)
 

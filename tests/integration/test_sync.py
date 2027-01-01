@@ -24,12 +24,12 @@ from integration.sync_helpers import (
 )
 from psycopg.pq import TransactionStatus
 
-from kb.apply import apply_company, apply_private
+from kb.access.apply import apply_company, apply_private
 from kb.connectors.base import Item, Listing
 from kb.connectors.filesystem import FilesystemConnector
-from kb.db import connect, document_id
-from kb.jobs import claim, enqueue, retry
-from kb.sync import ScanResult, UnknownConnection, _store, scan
+from kb.ingest.scan import ScanResult, UnknownConnection, _store, scan
+from kb.storage.db import connect, document_id
+from kb.storage.jobs import claim, enqueue, retry
 
 
 @pytest.fixture
@@ -245,7 +245,7 @@ def test_failed_store_leaves_no_trace(conn, synced, monkeypatch):
         raise RuntimeError("boom")
 
     with monkeypatch.context() as patch:
-        patch.setattr("kb.sync.enqueue", boom)
+        patch.setattr("kb.ingest.scan.enqueue", boom)
         with pytest.raises(RuntimeError):
             scan(conn, "docs")
     assert get(conn, path) == before
@@ -340,7 +340,7 @@ def test_applying_private_rules_does_not_wait_long_for_a_large_import(
         storing.set()
         return _store(*args)
 
-    monkeypatch.setattr("kb.sync._store", store)
+    monkeypatch.setattr("kb.ingest.scan._store", store)
     with connect(settings) as worker, ThreadPoolExecutor(1) as pool:
         scanning = pool.submit(scan, worker, "docs")
         assert storing.wait(10)

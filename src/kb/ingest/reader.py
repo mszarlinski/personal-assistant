@@ -5,11 +5,11 @@ import posixpath
 
 import psycopg
 
-from kb.apply import load_company, load_private, purge_documents
+from kb.access.apply import load_company, load_private, purge_documents
 from kb.connectors.base import ItemGone, ItemPrivate, ItemUnreadable, RetryLater
 from kb.connectors.filesystem import FilesystemConnector
-from kb.content import Skip, chunk, parse
-from kb.jobs import Job, enqueue, finish, retry
+from kb.ingest.content import Skip, chunk, parse
+from kb.storage.jobs import Job, enqueue, finish, retry
 
 log = logging.getLogger(__name__)
 

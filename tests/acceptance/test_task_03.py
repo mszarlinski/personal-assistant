@@ -3,11 +3,11 @@
 import pytest
 import yaml
 
-from kb.apply import apply_company, apply_private, load_private
-from kb.company import Company
-from kb.db import document_id
-from kb.paths import ConfigError
-from kb.private_rules import PrivateRules
+from kb.access.apply import apply_company, apply_private, load_private
+from kb.access.company import Company
+from kb.access.paths import ConfigError
+from kb.access.private_rules import PrivateRules
+from kb.storage.db import document_id
 
 
 def private(*files):

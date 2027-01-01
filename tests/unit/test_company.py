@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from kb.company import Company
-from kb.paths import ConfigError
+from kb.access.company import Company
+from kb.access.paths import ConfigError
 
 USERS = {
     "ana": {"email": "ana@example.com", "groups": ["everyone", "finance"]},

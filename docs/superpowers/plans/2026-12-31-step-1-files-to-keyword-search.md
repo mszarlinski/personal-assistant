@@ -49,6 +49,7 @@ These override the task text below.
 - **`jobs.enqueue`** is created in Task 3 and is the only place that inserts jobs.
 - **Private patterns** are resolved to real paths too, not only plain entries. Duplicate YAML keys and patterns that can't work as written are rejected.
 - **A group with no members** gives a warning, not an error, so removing someone from a group always takes effect. An access folder that doesn't exist also gives a warning. Task 10's commands print these warnings.
+- **Modules:** `src/kb` was arranged in modules after Task 10; see File Structure. The tasks below name the old files: `sync.py` is now `ingest/scan.py`, `ingest.py` is `ingest/reader.py`, `projection.py` is `search/index.py`, `search.py` is `search/query.py` and `api.py` is `api/app.py`. The other files kept their names. Only the import lines of the locked acceptance tests changed, with the owner's approval.
 - **Finish:** after Task 10 come a full review, a simplification pass with the locked acceptance tests unchanged, and a second full review. The step ends as a pull request.
 
 ## Deferred, on purpose
@@ -77,20 +78,28 @@ config/company.yaml.example, config/private.yaml.example
 sample/                     handmade documents
 src/kb/
   settings.py               environment settings
-  schema.sql, db.py         tables and connections
-  paths.py                  path normalisation
-  private_rules.py          parse and match private rules
-  company.py                parse users, groups, folders, access
-  apply.py                  store either config and update documents in one transaction
-  connectors/base.py        Connector protocol and item types
-  connectors/filesystem.py  local folders
-  content.py                parse and chunk
-  sync.py                   compare a scan with Postgres
-  jobs.py                   job queue
-  ingest.py                 read, parse, store
-  projection.py             make OpenSearch match Postgres
-  search.py                 query, final check, audit
-  tokens.py, api.py, cli.py, worker.py
+  storage/                  Postgres
+    schema.sql, db.py       tables and connections
+    jobs.py                 job queue
+  access/                   who may see what
+    paths.py                path normalisation
+    private_rules.py        parse and match private rules
+    company.py              parse users, groups, folders, access
+    apply.py                store either config and update documents in one transaction
+  connectors/               sources of files
+    base.py                 Connector protocol and item types
+    filesystem.py           local folders
+  ingest/                   getting files in
+    content.py              parse and chunk
+    scan.py                 compare a scan with Postgres
+    reader.py               read, parse, store
+  search/                   finding text
+    index.py                make OpenSearch match Postgres
+    query.py                query, final check, audit
+  api/                      the HTTP API
+    app.py                  endpoints
+    tokens.py               signed tokens
+  cli.py, worker.py         the commands and the worker
 scripts/accept              runs and protects the acceptance tests
 tests/acceptance/           one locked file per task
 tests/conftest.py           shared fixtures
@@ -184,11 +193,14 @@ Fixtures use database `kb_test` and index `kb-test`, recreate both for each test
 
 ```python
 def test_migrate_twice_is_harmless(conn):
-    migrate(conn); migrate(conn)
+    migrate(conn)
+    migrate(conn)
     assert conn.execute("select count(*) n from documents").fetchone()["n"] == 0
+
 
 def test_opensearch_is_reachable(os_client):
     assert os_client.info()["version"]["number"].startswith("3.")
+
 
 def test_document_id_is_stable():
     assert document_id("files", "/a/b.md") == document_id("files", "/a/b.md")
@@ -238,39 +250,67 @@ Rules:
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def rules(*files): return PrivateRules.parse(yaml.safe_dump({"private": {"files": list(files)}}))
+def rules(*files):
+    return PrivateRules.parse(yaml.safe_dump({"private": {"files": list(files)}}))
 
-@pytest.mark.parametrize("entry,path,expected", [
-    ("/c/hr/", "/c/hr/a.md", True),
-    ("/c/hr", "/c/hr/deep/er/a.md", True),
-    ("/c/hr", "/c/hr-public/a.md", False),
-    ("/c/HR", "/c/hr/a.md", True),
-    ("/c/a.md", "/c/a.md", True),
-    ("**/*salary*", "/c/x/Salary.xlsx", True),
-    ("**/*salary*", "/c/salary-2025/notes.md", True),      # parent folder matches
-    ("/c/*.md", "/c/x/a.md", False),
-    ("/c/[old]/", "/c/[old]/a.md", True),
-    ("/c/Zaz\u0307o\u0301\u0142c\u0301", "/c/Za\u017c\u00f3\u0142\u0107/a.md", True),
-])
+
+@pytest.mark.parametrize(
+    "entry,path,expected",
+    [
+        ("/c/hr/", "/c/hr/a.md", True),
+        ("/c/hr", "/c/hr/deep/er/a.md", True),
+        ("/c/hr", "/c/hr-public/a.md", False),
+        ("/c/HR", "/c/hr/a.md", True),
+        ("/c/a.md", "/c/a.md", True),
+        ("**/*salary*", "/c/x/Salary.xlsx", True),
+        ("**/*salary*", "/c/salary-2025/notes.md", True),  # parent folder matches
+        ("/c/*.md", "/c/x/a.md", False),
+        ("/c/[old]/", "/c/[old]/a.md", True),
+        ("/c/Zaz\u0307o\u0301\u0142c\u0301", "/c/Za\u017c\u00f3\u0142\u0107/a.md", True),
+    ],
+)
 def test_matching(entry, path, expected):
     assert rules(entry).is_private(path) is expected
 
-@pytest.mark.parametrize("text", [
-    "", "private: {}", "private: {files: hr}", "private: {files: [hr/]}",
-    "private: {files: [], fils: []}", "private: {files: [''] }", "private: [",
-])
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "private: {}",
+        "private: {files: hr}",
+        "private: {files: [hr/]}",
+        "private: {files: [], fils: []}",
+        "private: {files: [''] }",
+        "private: [",
+    ],
+)
 def test_invalid_files_are_rejected(text):
-    with pytest.raises(ConfigError): PrivateRules.parse(text)
+    with pytest.raises(ConfigError):
+        PrivateRules.parse(text)
+
 
 def test_empty_list_is_valid():
     assert not rules().is_private("/c/a.md")
 
+
 def test_unmatched_lists_rules_that_hit_nothing():
     assert rules("/c/hr", "/c/typo").unmatched(["/c/hr/a.md"]) == ["/c/typo"]
 
-@pytest.mark.parametrize("rel,expected", [
-    (".env", True), (".git/config", True), ("a/.hidden/b.md", True), ("server.pem", True),
-    ("id_rsa", True), ("id_ed25519", True), ("a/b.md", False), ("keynote.md", False)])
+
+@pytest.mark.parametrize(
+    "rel,expected",
+    [
+        (".env", True),
+        (".git/config", True),
+        ("a/.hidden/b.md", True),
+        ("server.pem", True),
+        ("id_rsa", True),
+        ("id_ed25519", True),
+        ("a/b.md", False),
+        ("keynote.md", False),
+    ],
+)
 def test_builtin_exclusions(rel, expected):
     assert is_builtin_excluded(rel) is expected
 ```
@@ -328,6 +368,7 @@ def test_most_specific_folder_wins(sample):
     assert c.access_for(f"{c.root}/Finance/deep/b.md") == ["group:finance"]
     assert c.access_for(f"{c.root}/finance-tips/b.md") == ["group:everyone"]
 
+
 def test_unmapped_folder_is_visible_to_nobody(only_finance_mapped):
     c = only_finance_mapped.connections[0]
     assert c.access_for(f"{c.root}/a.md") == []
@@ -338,19 +379,29 @@ Also `ConfigError` for: unknown keys, duplicate connection names, overlapping ro
 - [ ] **Step 2: Write the failing integration tests**
 
 ```python
-def test_private_apply_purges_in_the_same_transaction(conn, indexed_doc):   # /c/hr/a.md
+def test_private_apply_purges_in_the_same_transaction(conn, indexed_doc):  # /c/hr/a.md
     result = apply_private(conn, rules("/c/hr"))
     row = get_document(conn, indexed_doc)
     assert result.purged == 1
-    assert (row["state"], row["source_id"], row["title"], row["link"], row["access"]) == ("purged", None, None, None, [])
+    assert (row["state"], row["source_id"], row["title"], row["link"], row["access"]) == (
+        "purged",
+        None,
+        None,
+        None,
+        [],
+    )
     assert count_chunks(conn, indexed_doc) == 0
     assert queued(conn, "project") == [indexed_doc] and queued(conn, "ingest") == []
 
-def test_company_apply_changes_access_without_reingesting(conn, indexed_doc): ...
+
+def test_company_apply_changes_access_without_reingesting(conn, indexed_doc):
+    ...
     # folder moves from everyone to finance: access == ["group:finance"], version + 1,
     # a project job is queued, no ingest job is queued
 
-def test_removed_connection_is_purged(conn, indexed_doc): ...
+
+def test_removed_connection_is_purged(conn, indexed_doc):
+    ...
     # state == "purged", and its connections row is gone
 ```
 
@@ -385,16 +436,26 @@ def test_removed_connection_is_purged(conn, indexed_doc): ...
 def test_markdown_title_from_first_heading():
     assert parse("x.md", b"intro\n# Leave policy\nText").title == "Leave policy"
 
+
 def test_title_falls_back_to_filename():
     assert parse("travel notes.txt", b"hello").title == "travel notes"
 
-@pytest.mark.parametrize("name,data,reason", [
-    ("a.pdf", b"%PDF", "unsupported_type"), ("a.txt", b"\xff\xfe\x00bad", "not_text"),
-    ("a.txt", b"has\x00nul", "not_text"), ("a.md", b"  \n ", "empty"),
-    ("a.txt", b"x" * (MAX_BYTES + 1), "too_large")])
+
+@pytest.mark.parametrize(
+    "name,data,reason",
+    [
+        ("a.pdf", b"%PDF", "unsupported_type"),
+        ("a.txt", b"\xff\xfe\x00bad", "not_text"),
+        ("a.txt", b"has\x00nul", "not_text"),
+        ("a.md", b"  \n ", "empty"),
+        ("a.txt", b"x" * (MAX_BYTES + 1), "too_large"),
+    ],
+)
 def test_skips(name, data, reason):
-    with pytest.raises(Skip) as e: parse(name, data)
+    with pytest.raises(Skip) as e:
+        parse(name, data)
     assert e.value.reason == reason
+
 
 @given(st.text(max_size=5000))
 def test_chunks_lose_nothing_but_whitespace(text):
@@ -468,12 +529,16 @@ def test_private_file_is_never_opened(tree, monkeypatch):
     opened = spy_on_os_open(monkeypatch)
     c = tree.connector(private=["**/hr"])
     c.list_items()
-    with pytest.raises(ItemPrivate): c.fetch(tree.path("hr/pay.md"))
+    with pytest.raises(ItemPrivate):
+        c.fetch(tree.path("hr/pay.md"))
     assert not any("hr/pay.md" in str(p) for p in opened)
+
 
 def test_missing_root_is_an_error_not_an_empty_folder(tree):
     shutil.rmtree(tree.root)
-    with pytest.raises(RetryLater): tree.connector().list_items()
+    with pytest.raises(RetryLater):
+        tree.connector().list_items()
+
 
 def test_unreadable_subfolder_is_reported(tree):
     tree.path_obj("locked").chmod(0)
@@ -633,14 +698,17 @@ def test_revoked_in_postgres_but_stale_in_opensearch(world):
     world.sql("delete from memberships where user_id='ana' and group_id='finance'")
     assert world.search("ana", "budget") == []
 
+
 def test_private_rule_applies_even_if_nothing_was_purged(world):
     world.index("a.md", "budget", access=["group:everyone"])
-    world.store_private_rules_only("**/a.md")       # writes config, skips the purge
+    world.store_private_rules_only("**/a.md")  # writes config, skips the purge
     assert world.search("ana", "budget") == []
+
 
 def test_dropped_results_are_replaced(world):
     # 60 matches rank first but were revoked in Postgres only; 5 permitted ones rank below
     assert len(world.search("ana", "budget", limit=5)) == 5
+
 
 def test_text_comes_from_postgres_not_the_index(world):
     # chunk replaced in Postgres, index still holds the old text

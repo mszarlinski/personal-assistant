@@ -8,12 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
-from kb.api import create_app
-from kb.db import document_id
-from kb.jobs import Job
-from kb.private_rules import PrivateRules
-from kb.projection import create_index, project
-from kb.tokens import issue
+from kb.access.private_rules import PrivateRules
+from kb.api.app import create_app
+from kb.api.tokens import issue
+from kb.search.index import create_index, project
+from kb.storage.db import document_id
+from kb.storage.jobs import Job
 
 TITLE = "Quarterly Forecast Zanzibar"
 PATH = "/corp/finance/zanzibar-plan.md"

@@ -8,10 +8,10 @@ import pytest
 from unit.connector_contract import ConnectorContract
 from unit.test_memory_connector import MemoryConnector
 
-from kb.company import FileConnection
+from kb.access.company import FileConnection
+from kb.access.private_rules import PrivateRules
 from kb.connectors.base import ItemGone, ItemPrivate, RetryLater
 from kb.connectors.filesystem import FilesystemConnector
-from kb.private_rules import PrivateRules
 
 
 @pytest.fixture

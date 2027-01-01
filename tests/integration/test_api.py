@@ -11,13 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
-import kb.api
-from kb.api import create_app
-from kb.db import document_id
-from kb.jobs import Job
-from kb.private_rules import PrivateRules
-from kb.projection import create_index, project
-from kb.tokens import issue
+import kb.api.app
+from kb.access.private_rules import PrivateRules
+from kb.api.app import create_app
+from kb.api.tokens import issue
+from kb.search.index import create_index, project
+from kb.storage.db import document_id
+from kb.storage.jobs import Job
 
 TITLE = "Quarterly Forecast Zanzibar"
 PATH = "/corp/finance/zanzibar-plan.md"
@@ -212,13 +212,13 @@ def test_connections_with_postgres_down_is_503(settings, world):
 
 def test_a_connection_is_closed_after_each_request(settings, world, monkeypatch):
     opened = []
-    real = kb.api.connect
+    real = kb.api.app.connect
 
     def spy(*args, **kwargs):
         opened.append(real(*args, **kwargs))
         return opened[-1]
 
-    monkeypatch.setattr(kb.api, "connect", spy)
+    monkeypatch.setattr(kb.api.app, "connect", spy)
     client = TestClient(create_app(settings))
     search(client, auth(settings))
     search(client, auth(settings), limit=0)
@@ -254,7 +254,7 @@ def test_an_unexpected_error_is_a_plain_500_and_the_log_has_only_the_type(
     def explode(*args):
         raise RuntimeError("secretword")
 
-    monkeypatch.setattr(kb.api, "search", explode)
+    monkeypatch.setattr(kb.api.app, "search", explode)
     caplog.set_level(logging.DEBUG)
     response = search(TestClient(create_app(settings)), auth(settings))
     assert response.status_code == 500

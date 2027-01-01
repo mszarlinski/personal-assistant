@@ -130,6 +130,8 @@ uv run kb search croissant
 
 Editing a config file changes nothing until you apply it. If a file has a mistake, `apply` prints `Nothing changed:` with the reason, and the earlier version stays in effect.
 
+Under `access` in `company.yaml`, name real folders, not links to them: `kb company apply` refuses a link. If you later replace a folder named there with a link, name the real folder instead and run `kb company apply` again. Until then, its files can be visible to the groups of the folder above it.
+
 ## Private files
 
 `config/private.yaml.example` explains how to write the rules.
@@ -198,5 +200,18 @@ uv run ruff check .
 git fetch --tags       # scripts/accept compares the acceptance tests with their tags
 scripts/accept 10      # runs the acceptance tests of tasks 1 to 10
 ```
+
+The code is in `src/kb`, in modules that depend on each other in one direction only, which a test checks:
+
+| Module | What it does | May use |
+|--------|--------------|---------|
+| `storage/` | The Postgres tables, connections and job queue | |
+| `access/` | The company config and the private rules | `storage` |
+| `connectors/` | Sources of files; only local folders so far | `access`, `storage` |
+| `ingest/` | Compares folders with the database, reads files and stores their text | `connectors`, `access`, `storage` |
+| `search/` | Keeps the search index up to date and answers queries | `access`, `storage` |
+| `api/` | The HTTP API and its tokens | `search`, `access`, `storage` |
+
+All of them may use `settings.py`. `worker.py` and `cli.py` put everything together.
 
 Use only `sample/` and generated files while developing, never your own.

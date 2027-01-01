@@ -1,6 +1,6 @@
 import pytest
 
-from kb.paths import ConfigError, load_yaml
+from kb.access.paths import ConfigError, load_yaml
 
 
 def test_load_yaml_reads_plain_documents():
