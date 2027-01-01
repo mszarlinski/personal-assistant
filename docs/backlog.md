@@ -56,6 +56,19 @@ The first pull request covers normal use, plus every permission and private-file
 - A very slow OpenSearch: one search can take longer than 10 seconds.
 - `kb worker` exits if Postgres or OpenSearch is down when it first starts.
 
+**Fix first**
+
+- A reading step that hangs, such as on a dead network disk, together with one lost database connection, stops the worker without any message. The process stays alive but does nothing, and purges stop. Limit how long it waits for its lanes, log it, and end the process.
+- A reading step that hangs on its own is never reported. New files stay `pending`.
+
+**Smaller problems**
+
+- `kb private apply` can report a failure after the rules were stored, if Postgres fails right afterwards.
+- Stopping the worker during a large scan takes 10 seconds and wrongly advises rebuilding the index.
+- An index deleted while the worker runs isn't recreated until a restart or a rebuild.
+- An invalid `KB_INDEX_NAME` gives advice about Docker instead of naming the setting.
+- Ctrl-C in the first half second of `kb worker` prints a traceback.
+
 **Known gaps**
 
 - A write to OpenSearch that stalls for over two minutes can put purged text back in the index. Search still hides it, and `kb index rebuild` removes it. A regular comparison of the index with Postgres would find it.
