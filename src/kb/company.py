@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kb.paths import ConfigError, canon, has_control, load_yaml, normalise
+from kb.paths import ConfigError, canon, has_control, is_under, load_yaml, normalise
 
 _NAME = re.compile(r"[a-z0-9_-]+")
 
@@ -31,13 +31,9 @@ class FileConnection:
         best, groups = -1, []
         for folder, folder_groups in self.access.items():
             base = normalise(canon(posixpath.join(self.root, folder)))
-            if _under(path, base) and len(base) > best:
+            if is_under(path, base) and len(base) > best:
                 best, groups = len(base), folder_groups
         return sorted(f"group:{g}" for g in groups)
-
-
-def _under(path: str, base: str) -> bool:
-    return path == base or path.startswith(base.rstrip("/") + "/")
 
 
 def _name(value: object, what: str) -> str:
@@ -170,7 +166,7 @@ class Company:
                 if a.name == b.name:
                     raise ConfigError(f"connection name {a.name!r} is used twice")
                 ra, rb = normalise(canon(a.root)), normalise(canon(b.root))
-                if _under(ra, rb) or _under(rb, ra):
+                if is_under(ra, rb) or is_under(rb, ra):
                     raise ConfigError(f"roots of connections {b.name!r} and {a.name!r} overlap")
         return cls(users, connections)
 

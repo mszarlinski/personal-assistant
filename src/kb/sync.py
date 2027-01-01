@@ -11,6 +11,7 @@ from kb.connectors.base import Item, Listing, RetryLater
 from kb.connectors.filesystem import FilesystemConnector
 from kb.db import document_id
 from kb.jobs import enqueue
+from kb.paths import is_under
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +152,8 @@ def _store(
         for r in rows
         if r["state"] != "purged"
         and r["id"] not in items
-        and not _is_unreadable(r["source_id"], listing.unreadable)
+        # A file missing from a place that couldn't be read isn't deleted.
+        and not any(is_under(r["source_id"], place) for place in listing.unreadable)
     ]
     purge_documents(conn, removed)
     return len(new), changed, len(removed)
@@ -171,8 +173,3 @@ def _add(conn: psycopg.Connection, connection: str, new: list[tuple[UUID, Item]]
             for doc, i in new
         ],
     )
-
-
-def _is_unreadable(source_id: str, prefixes: list[str]) -> bool:
-    """True at or beneath a place that couldn't be read: a missing file there isn't deleted."""
-    return any(source_id == p or source_id.startswith(p.rstrip("/") + "/") for p in prefixes)
