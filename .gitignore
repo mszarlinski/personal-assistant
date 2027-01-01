@@ -1,0 +1,10 @@
+.env
+.venv/
+config/*.yaml
+__pycache__/
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+
+# Invented files for trying things out locally
+/local_test/

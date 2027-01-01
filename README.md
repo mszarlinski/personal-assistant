@@ -1,0 +1,249 @@
+# Company knowledge search
+
+Search for a company's files that respects who may see what. It reads local folders, keeps the text in Postgres and finds it with OpenSearch. Everything runs on your machine: no AI model and no outside service is contacted.
+
+- **Permissions:** people only find files in folders their groups may see. A folder nobody is given is visible to nobody.
+- **Private files:** you list files and folders that must never be read or shown. Private always wins.
+- **Languages:** documents and searches work in English and Polish, with or without accents. Word forms don't match yet: a search for `invoice` doesn't find `invoices`.
+- **File types:** Markdown and plain text, up to 10 MB each. Other types are skipped for now.
+
+This is the first of several steps. The [design](docs/superpowers/specs/2026-12-30-knowledge-search-platform-design.md) describes the rest, and the [backlog](docs/backlog.md) collects later ideas.
+
+> **Keep your own files outside this folder**, and also anything derived from them, such as search results, logs or copies of the database. If you use an AI coding assistant in this project, it sends what it reads here to its provider. The files in `sample/` are invented and safe to share.
+
+## Setup
+
+It has only been tried on macOS so far. You need [Docker](https://docs.docker.com/get-docker/) and [uv](https://docs.astral.sh/uv/). Run every command from this folder.
+
+1. Create your settings and config files. Git ignores all three copies.
+
+   ```sh
+   cp .env.example .env
+   cp config/company.yaml.example config/company.yaml
+   cp config/private.yaml.example config/private.yaml
+   ```
+
+2. Generate a secret and paste it after `KB_TOKEN_SECRET=` in `.env`. It signs the tokens that say who is searching.
+
+   ```sh
+   uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+
+3. Start Postgres and OpenSearch.
+
+   ```sh
+   docker compose up -d --wait
+   ```
+
+   If port 5432 or 9200 is taken, change `KB_PG_PORT` or `KB_OS_PORT` in `.env`, and the same port in the address below it.
+
+4. Load the settings. The commands don't read `.env` themselves, so do this **in every terminal** you use.
+
+   ```sh
+   set -a; . ./.env; set +a
+   ```
+
+5. Create the tables and the search index.
+
+   ```sh
+   uv run kb init
+   ```
+
+## Walkthrough with the sample files
+
+`config/company.yaml` has two invented users. Ana is in the groups `everyone` and `finance`; Bruno is only in `everyone`. Everyone may see `sample/`, except `sample/finance`, which is for the finance group. `config/private.yaml` makes the `hr` folder private.
+
+**1. Apply the company config, and check what would be indexed.** The preview lists file names and opens no file.
+
+```sh
+uv run kb company apply
+uv run kb private preview
+```
+
+The six files that would be indexed come first, then the private one from `hr/`, then a table of lunch prices, whose type isn't supported.
+
+**2. Apply the private rules.** Nothing is indexed until you have done this once, even if the list is empty.
+
+```sh
+uv run kb private apply
+```
+
+**3. Start the worker**, which reads the files. It keeps running and looks for changes every 10 seconds. Stop it with Ctrl-C.
+
+```sh
+uv run kb worker
+```
+
+**4. Start the API in a second terminal**, after loading the settings there. It listens only on this machine.
+
+```sh
+set -a; . ./.env; set +a
+uv run kb api
+```
+
+**5. In a third terminal, search as Ana.** Load the settings there too.
+
+```sh
+set -a; . ./.env; set +a
+uv run kb status
+export KB_TOKEN=$(uv run kb token ana)
+uv run kb search marmalade
+```
+
+Once `status` shows `indexed: 6`, Ana finds the budget. Results can take a few more seconds to appear. The order of results means little with so few files.
+
+Polish works with and without accents. Both of these find the Polish Wi-Fi guide:
+
+```sh
+uv run kb search hasło
+uv run kb search haslo
+```
+
+**6. Search as Bruno.** He finds the travel policies but not the budget.
+
+```sh
+export KB_TOKEN=$(uv run kb token bruno)
+uv run kb search reimbursement
+uv run kb search marmalade
+```
+
+**7. Nobody finds the private file.** Its text includes the word `croissant`, and this prints `No results.` for Bruno and for Ana:
+
+```sh
+uv run kb search croissant
+```
+
+## Adding your own folders
+
+1. Add a connection to `config/company.yaml`, lined up with the one that is there. This one shows everything in the folder to the finance group:
+
+   ```yaml
+       - name: invoices
+         root: /path/to/invoices    # or relative to this file
+         access:
+           .: [finance]             # a folder nobody is given is visible to nobody
+   ```
+
+   Groups come from `users` in the same file. Folders listed under `access` are relative to `root`, and the most specific one wins. Two connections can't overlap.
+
+2. List what must stay private in `config/private.yaml`.
+
+3. Check the preview before you apply anything. A running worker picks up the change at its next scan.
+
+   ```sh
+   uv run kb private preview
+   uv run kb private apply
+   uv run kb company apply
+   ```
+
+Removing a connection and applying again removes its documents from search. Your files are never changed.
+
+## Commands
+
+| Command | What it does |
+|---------|--------------|
+| `uv run kb init` | Creates the tables and the search index. Harmless to repeat. |
+| `uv run kb company apply` | Checks `company.yaml` and puts it into effect. |
+| `uv run kb private preview` | Lists what would be indexed and skipped, using the files on disk. Opens no file. |
+| `uv run kb private apply` | Checks `private.yaml` and puts it into effect. |
+| `uv run kb worker` | Scans folders and keeps the index up to date. Only one can run. |
+| `uv run kb api` | Serves searches on `127.0.0.1`, port 8000 unless you set `KB_API_PORT`. |
+| `uv run kb token USER` | Prints a token for a user. It works for 12 hours. |
+| `uv run kb search QUERY` | Searches as the user whose token is in `KB_TOKEN`. Put several words in quotes. |
+| `uv run kb status` | Shows connections, documents and failures. |
+| `uv run kb index rebuild` | Empties the search index and fills it again. |
+
+Editing a config file changes nothing until you apply it. If a file has a mistake, `apply` prints `Nothing changed:` with the reason, and the earlier version stays in effect.
+
+Under `access` in `company.yaml`, name real folders, not links to them: `kb company apply` refuses a link. If you later replace a folder named there with a link, name the real folder instead and run `kb company apply` again. Until then, its files can be visible to the groups of the folder above it.
+
+## Private files
+
+`config/private.yaml.example` explains how to write the rules.
+
+- **Marking a file private** and running `kb private apply` removes it from search at once. The running worker then removes its text from the index, usually within seconds.
+- **This is not secure deletion.** Traces of the text can stay in the database files of Postgres and OpenSearch until their routine cleanup. Earlier searches also stay in the audit record, with the words that were typed.
+- **Heed the warnings.** `kb private apply` names every rule that matches no file, which often means a typing mistake. A rule for a hidden file or a key file is named too, because those are always excluded and never listed.
+- **Links:** links to files and folders are never followed while indexing. If a rule names a link, its target is private as well, but the target is looked up only when you apply the rules. Run `kb private apply` again after creating or changing a link that a rule names.
+- **Copies** of a private file elsewhere are not recognised.
+
+## What `kb status` means
+
+**Connections** are the folders in `company.yaml`, as of their latest scan:
+
+- `ok`: the folder was read completely.
+- `warning`: some subfolders or files couldn't be read. What was indexed from them before is kept.
+- `error`: the folder couldn't be read, or no private rules were ever applied. Nothing is removed from the index because of it.
+
+**Documents** are counted by state:
+
+- `pending`: found, not read yet.
+- `indexed`: read. It can be searched a moment later.
+- `skipped`: an unsupported type, too large, empty or not text.
+- `failed`: couldn't be read after several attempts.
+- `purged`: removed or private. Only an ID without a name or text is left.
+
+**Failed jobs** are counted by reason. Editing or touching a failed file (`touch FILE`) makes the worker try it again. So does a change in the connection's status, for example when a missing disk comes back.
+
+`kb status` doesn't show updates that keep failing to reach the search index. If a file is `indexed` but search doesn't find it, look for `project_error` in the worker's output.
+
+## When something goes wrong
+
+The worker survives an outage of Postgres or OpenSearch and carries on afterwards. Its output has document IDs and reason codes, never names or text. Two limits for now:
+
+- It exits if Postgres or OpenSearch is down when it first starts. Start them, then start it again.
+- If reading a file hangs, for example on a network disk that went away, new files stay `pending`, and the worker may stop working without a message. Restart it.
+
+More failure handling is in the [backlog](docs/backlog.md).
+
+Rebuild the index after any of these, with the worker running:
+
+- OpenSearch hung for a while, or the worker was killed. Removed text can then be left in the index. Search still hides it, and the rebuild deletes it.
+- Postgres was restored from a backup.
+- An update changed how the index is built.
+
+```sh
+uv run kb index rebuild
+```
+
+Search finds little until the worker has gone through all documents. If the command reports a failure, run it again.
+
+## Updating an existing setup
+
+After updating the code, let Docker apply the current settings of both services:
+
+```sh
+docker compose up -d --wait
+```
+
+Early versions let OpenSearch keep the text of searches in indexes named `top_queries-*`. This is turned off now, but old ones stay until you delete them (change the port if you use another):
+
+```sh
+curl -X DELETE "http://127.0.0.1:9200/top_queries-*"
+```
+
+Then run `uv run kb init` and `uv run kb company apply`, restart the worker and the API, and rebuild the index if the update changed it.
+
+## Development
+
+```sh
+uv run pytest          # needs both services running; uses its own test database and index
+uv run ruff check .
+git fetch --tags       # scripts/accept compares the acceptance tests with their tags
+scripts/accept 10      # runs the acceptance tests of tasks 1 to 10
+```
+
+The code is in `src/kb`, in modules that depend on each other in one direction only, which a test checks:
+
+| Module | What it does | May use |
+|--------|--------------|---------|
+| `storage/` | The Postgres tables, connections and job queue | |
+| `access/` | The company config and the private rules | `storage` |
+| `connectors/` | Sources of files; only local folders so far | `access`, `storage` |
+| `ingest/` | Compares folders with the database, reads files and stores their text | `connectors`, `access`, `storage` |
+| `search/` | Keeps the search index up to date and answers queries | `access`, `storage` |
+| `api/` | The HTTP API and its tokens | `search`, `access`, `storage` |
+
+All of them may use `settings.py`. `worker.py` and `cli.py` put everything together.
+
+Use only `sample/` and generated files while developing, never your own.
