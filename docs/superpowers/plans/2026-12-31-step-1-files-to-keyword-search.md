@@ -49,6 +49,7 @@ These override the task text below.
 - **`jobs.enqueue`** is created in Task 3 and is the only place that inserts jobs.
 - **Private patterns** are resolved to real paths too, not only plain entries. Duplicate YAML keys and patterns that can't work as written are rejected.
 - **A group with no members** gives a warning, not an error, so removing someone from a group always takes effect. An access folder that doesn't exist also gives a warning. Task 10's commands print these warnings.
+- **Modules:** `src/kb` was arranged in modules after Task 10; see File Structure. The tasks below name the old files: `sync.py` is now `ingest/scan.py`, `ingest.py` is `ingest/reader.py`, `projection.py` is `search/index.py`, `search.py` is `search/query.py` and `api.py` is `api/app.py`. The other files kept their names. Only the import lines of the locked acceptance tests changed, with the owner's approval.
 - **Finish:** after Task 10 come a full review, a simplification pass with the locked acceptance tests unchanged, and a second full review. The step ends as a pull request.
 
 ## Deferred, on purpose
@@ -77,20 +78,28 @@ config/company.yaml.example, config/private.yaml.example
 sample/                     handmade documents
 src/kb/
   settings.py               environment settings
-  schema.sql, db.py         tables and connections
-  paths.py                  path normalisation
-  private_rules.py          parse and match private rules
-  company.py                parse users, groups, folders, access
-  apply.py                  store either config and update documents in one transaction
-  connectors/base.py        Connector protocol and item types
-  connectors/filesystem.py  local folders
-  content.py                parse and chunk
-  sync.py                   compare a scan with Postgres
-  jobs.py                   job queue
-  ingest.py                 read, parse, store
-  projection.py             make OpenSearch match Postgres
-  search.py                 query, final check, audit
-  tokens.py, api.py, cli.py, worker.py
+  storage/                  Postgres
+    schema.sql, db.py       tables and connections
+    jobs.py                 job queue
+  access/                   who may see what
+    paths.py                path normalisation
+    private_rules.py        parse and match private rules
+    company.py              parse users, groups, folders, access
+    apply.py                store either config and update documents in one transaction
+  connectors/               sources of files
+    base.py                 Connector protocol and item types
+    filesystem.py           local folders
+  ingest/                   getting files in
+    content.py              parse and chunk
+    scan.py                 compare a scan with Postgres
+    reader.py               read, parse, store
+  search/                   finding text
+    index.py                make OpenSearch match Postgres
+    query.py                query, final check, audit
+  api/                      the HTTP API
+    app.py                  endpoints
+    tokens.py               signed tokens
+  cli.py, worker.py         the commands and the worker
 scripts/accept              runs and protects the acceptance tests
 tests/acceptance/           one locked file per task
 tests/conftest.py           shared fixtures
