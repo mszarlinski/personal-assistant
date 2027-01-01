@@ -31,7 +31,7 @@ def test_AT_4_1_markdown_and_text_give_a_title_and_chunks_that_lose_no_words():
         ("bin.txt", b"\xff\xfe\x00binary", "not_text"),
         ("nul.md", b"has\x00nul", "not_text"),
         ("empty.md", b"  \n\t\n", "empty"),
-        ("scan.pdf", b"%PDF-1.7", "unsupported_type"),
+        ("drawing.dwg", b"%PDF-1.7", "unsupported_type"),
     ],
 )
 def test_AT_4_2_unusable_files_give_a_stated_reason(name, data, reason):
