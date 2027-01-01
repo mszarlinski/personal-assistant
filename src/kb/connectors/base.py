@@ -37,10 +37,6 @@ class RetryLater(Exception):
     """The source is unavailable for now; nothing can be concluded about its items."""
 
 
-class ReconnectNeeded(Exception):
-    """The source refuses the connection until the owner signs in again."""
-
-
 class ItemUnreadable(Exception):
     """The item exists but may not be read."""
 
