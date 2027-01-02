@@ -14,7 +14,7 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import MISSING, asdict, dataclass, fields, replace
 from math import log2
-from pathlib import Path
+from pathlib import Path, PurePath
 from statistics import fmean
 
 import psycopg
@@ -26,6 +26,9 @@ from kb.access.apply import apply_company, apply_private
 from kb.access.company import Company
 from kb.access.paths import ConfigError, load_yaml
 from kb.access.private_rules import PrivateRules
+from kb.connectors.base import ItemGone, ItemPrivate, ItemUnreadable, RetryLater
+from kb.connectors.filesystem import FilesystemConnector
+from kb.ingest.content import SUPPORTED
 from kb.ingest.reader import ingest
 from kb.ingest.scan import scan
 from kb.search.index import (
@@ -97,7 +100,7 @@ class Answer:
 class Report:
     answers: list[Answer]
     unread: dict[str, int]  # files without up-to-date text, counted by reason code
-    unlisted: list[str]  # connections with folders or files that couldn't be listed
+    documents: str  # a mark of the documents' content and of both config files
 
 
 def load_questions(path: Path) -> list[Question]:
@@ -201,14 +204,19 @@ def in_split(answers: list[Answer], split: str) -> list[Answer]:
     return [a for a in answers if split in ("all", a.question.split)]
 
 
-def baseline(answers: list[Answer]) -> dict:
-    """What baseline.json holds: scores of each split and of all, and a mark of the questions."""
+def baseline(report: Report) -> dict:
+    """What baseline.json holds: marks of what was asked and searched, and scores of each split."""
+    answers = report.answers
     questions = sorted((asdict(a.question) for a in answers), key=lambda q: q["id"])
     for q in questions:
         del q["note"]
     mark = hashlib.sha256(json.dumps(questions, sort_keys=True).encode()).hexdigest()
     splits = ("all", *ALLOWED["split"])
-    return {"questions": mark, "scores": {s: scores(in_split(answers, s)) for s in splits}}
+    return {
+        "questions": mark,
+        "documents": report.documents,
+        "scores": {s: scores(in_split(answers, s)) for s in splits},
+    }
 
 
 # Running it
@@ -234,7 +242,7 @@ def evaluate(settings: Settings, folder: Path) -> Report:
         migrate(conn)
         apply_private(conn, collection.rules)
         apply_company(conn, collection.company)
-        unlisted = _read_changes(conn, collection.company)
+        _read_changes(conn, collection.company)
         _update_index(conn, os_client, own.index_name)
         paths, unread = _documents(conn)
         _check_indexed(collection, set(paths.values()), unread)
@@ -244,9 +252,10 @@ def evaluate(settings: Settings, folder: Path) -> Report:
                 results = search(conn, os_client, own.index_name, q.user, q.question, MAX_LIMIT)
             except InvalidQuery as e:
                 raise EvaluationError(f"Question {q.id}: {e}.") from None
-            found = [(result.connection, paths[result.document_id]) for result in results]
+            found = [paths[result.document_id] for result in results]
             answers.append(_answer(collection, q, found))
-    return Report(answers, dict(sorted(Counter(unread.values()).items())), unlisted)
+        documents = _documents_mark(conn, collection)
+    return Report(answers, dict(sorted(Counter(unread.values()).items())), documents)
 
 
 def _own_settings(settings: Settings, name: str) -> Settings:
@@ -271,10 +280,7 @@ def _create_database(settings: Settings, own: Settings) -> None:
     with closing(connect(server, autocommit=True, connect_timeout=CONNECT_TIMEOUT)) as conn:
         if conn.execute("select 1 from pg_database where datname = %s", (name,)).fetchone():
             return
-        try:
-            conn.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
-        except psycopg.errors.DuplicateDatabase:
-            pass  # another evaluation was faster
+        conn.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
 
 
 def _load(folder: Path) -> Collection:
@@ -306,52 +312,53 @@ def _stored_path(folder: Path, name: str) -> str:
 
 
 def _check_files(collection: Collection) -> None:
-    """Stop if a document is missing. Without it, scores would differ for no good reason."""
+    """Stop if a question names a missing document, or a right one that its user may not see."""
     folder = collection.folder
     names = {name for q in collection.questions for name in q.relevant + q.forbidden}
-    pages = folder / "pages.txt"  # only the handbook has this: the pages to download
-    if pages.is_file():
-        lines = pages.read_text(encoding="utf-8").splitlines()
-        names |= {f"downloaded/{line}" for line in lines if line and not line.startswith("#")}
     missing = sorted(name for name in names if not (folder / name).is_file())
     if missing:
         raise EvaluationError(
             f"The collection is incomplete: {len(missing)} of {len(names)} documents are missing,"
             f" such as {missing[0]}. For the handbook, run scripts/fetch-handbook."
         )
+    for q in collection.questions:
+        for name in q.relevant:
+            if not _may_see(collection, q.user, _stored_path(folder, name)):
+                raise EvaluationError(f"Question {q.id}: {q.user} may not see {name}.")
 
 
-def _read_changes(conn: psycopg.Connection, company: Company) -> list[str]:
-    """Scan every connection and read what changed. Returns the connections listed only partly."""
+def _may_see(collection: Collection, user: str, path: str) -> bool:
+    """What the config on disk says, whatever the database has."""
+    principals = {f"group:{group}" for group in collection.company.users[user].groups}
+    return not collection.rules.is_private(path) and any(
+        principals.intersection(connection.access_for(path))
+        for connection in collection.company.connections  # only one of them has the path
+    )
+
+
+def _read_changes(conn: psycopg.Connection, company: Company) -> None:
+    """Scan every connection and read what changed."""
     requeue_running(conn)  # left by an evaluation that was interrupted
     # A file that couldn't be read last time gets its next attempt now, not after a delay.
     conn.execute("update jobs set run_after = 'epoch', attempts = 0 where state = 'queued'")
     conn.commit()
-    unlisted = []
     for connection in company.connections:
-        status = scan(conn, connection.name).status
-        if status == "warning":
-            unlisted.append(connection.name)
-        elif status != "ok":
-            raise EvaluationError(f"The folder of connection {connection.name!r} can't be read.")
+        if scan(conn, connection.name).status != "ok":
+            raise EvaluationError(
+                f"The folder of connection {connection.name!r} can't be read completely."
+            )
     while job := claim(conn, "ingest"):
         ingest(conn, job)
-    return unlisted
 
 
 def _update_index(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> None:
-    """Make the index match the database, and equal to one that was just built."""
-    # The place to decide that the index is outdated as a whole.
-    if not os_client.indices.exists(index=index):
-        rebuild(conn, os_client, index)
+    """Build the index anew.
+
+    For some time, OpenSearch counts replaced and deleted chunks in its word statistics, so in an
+    updated index the same documents would score differently.
+    """
+    rebuild(conn, os_client, index)
     _project_all(conn, os_client, index)
-    if not _is_like_new(conn, os_client, index):
-        rebuild(conn, os_client, index)
-        _project_all(conn, os_client, index)
-        if not _is_like_new(conn, os_client, index):
-            raise EvaluationError(
-                "The index doesn't match the database. Is something else using it?"
-            )
 
 
 def _project_all(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> None:
@@ -363,21 +370,6 @@ def _project_all(conn: psycopg.Connection, os_client: OpenSearch, index: str) ->
                 "OpenSearch didn't accept a change to the index. Check that it runs, then try again."
             ) from None
         finish(conn, job)
-
-
-def _is_like_new(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> bool:
-    """Whether the index has every chunk, and no traces of earlier ones.
-
-    OpenSearch counts replaced and deleted chunks in its word statistics until it removes them,
-    which can take minutes and can't be forced. Until then, the same documents score differently.
-    """
-    stored = conn.execute(
-        "select count(*) as n from chunks join documents on id = document_id"
-        " where state = 'indexed'"
-    ).fetchone()["n"]
-    conn.commit()
-    docs = os_client.indices.stats(index=index, metric="docs")["_all"]["primaries"]["docs"]
-    return docs["count"] == stored and docs["deleted"] == 0
 
 
 def _documents(conn: psycopg.Connection) -> tuple[dict[str, str], dict[str, str]]:
@@ -397,6 +389,31 @@ def _documents(conn: psycopg.Connection) -> tuple[dict[str, str], dict[str, str]
     return paths, unread
 
 
+def _documents_mark(conn: psycopg.Connection, collection: Collection) -> str:
+    """Changes with the paths and content of the documents, and with company.yaml and private.yaml.
+
+    It is made from the files, not from stored text, which also changes with the parser.
+    """
+    mark = hashlib.sha256()
+    for name in ("company.yaml", "private.yaml"):
+        mark.update(hashlib.sha256((collection.folder / name).read_bytes()).digest())
+    rows = conn.execute(
+        "select connection, source_id from documents where state <> 'purged'"
+    ).fetchall()
+    conn.commit()
+    files = {os.path.relpath(r["source_id"], collection.folder): r for r in rows}
+    for name, row in sorted(files.items()):
+        if PurePath(name).suffix.lower() not in SUPPORTED:
+            continue  # such files are never opened
+        connection = collection.company.connection(row["connection"])
+        try:
+            content = FilesystemConnector(connection, collection.rules).fetch(row["source_id"])
+        except (ItemGone, ItemPrivate, ItemUnreadable, RetryLater):
+            content = b""
+        mark.update(hashlib.sha256(name.encode()).digest() + hashlib.sha256(content).digest())
+    return mark.hexdigest()
+
+
 def _check_indexed(collection: Collection, indexed: set[str], unread: dict[str, str]) -> None:
     """Stop if a document that a question names isn't indexed. Forbidden ones may be private."""
     for q in collection.questions:
@@ -406,22 +423,19 @@ def _check_indexed(collection: Collection, indexed: set[str], unread: dict[str, 
                 continue
             if name in q.forbidden and collection.rules.is_private(path):
                 continue
-            reason = unread.get(path, "private, excluded or outside the connected folders")
+            reason = unread.get(path, "excluded, or outside the connected folders")
             raise EvaluationError(f"Question {q.id}: {name} is not indexed ({reason}).")
 
 
-def _answer(collection: Collection, question: Question, found: list[tuple[str, str]]) -> Answer:
-    """Compare the results, as (connection, path), with what the user may see."""
-    company, rules = collection.company, collection.rules
-    principals = {f"group:{group}" for group in company.users[question.user].groups}
+def _answer(collection: Collection, question: Question, found: list[str]) -> Answer:
+    """Compare the paths of the results with what the user may see."""
     forbidden = {_stored_path(collection.folder, name) for name in question.forbidden}
     names = {_stored_path(collection.folder, name): name for name in question.relevant}
     shown, leaks = [], []
-    for connection, path in found:
+    for path in found:
         name = names.get(path) or os.path.relpath(path, collection.folder)
         shown.append(name)
         # A question lists only some forbidden documents. The config covers all the others.
-        access = company.connection(connection).access_for(path)
-        if path in forbidden or rules.is_private(path) or principals.isdisjoint(access):
+        if path in forbidden or not _may_see(collection, question.user, path):
             leaks.append(name)
     return Answer(question, shown, leaks)

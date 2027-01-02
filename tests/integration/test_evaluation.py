@@ -179,6 +179,50 @@ def test_skipped_files_are_counted_by_reason(collection):
     assert "Files skipped or not read: 3 (empty 1, unsupported_type 2)" in collection.run()
 
 
+CHANGED = (
+    "The documents or access rules changed since the baseline,"
+    " so a difference may not come from search."
+)
+
+
+@pytest.mark.parametrize("change", ["content", "new file", "private rules", "company config"])
+def test_changed_documents_or_rules_are_named_as_a_possible_cause(collection, change):
+    collection.run("--save")
+    assert CHANGED not in collection.run()
+    if change == "content":
+        collection.write("finance/fund.md", "The marmot fund holds 13 coins.")
+    elif change == "new file":
+        collection.write("new.md", "The otter swims.")
+    elif change == "private rules":
+        collection.save("private.yaml", {"private": {"files": ["**/hr", "**/otter"]}})
+    else:
+        users = COMPANY["users"] | {"celina": {"email": "celina@example.com", "groups": []}}
+        collection.save("company.yaml", COMPANY | {"users": users})
+    output = collection.run()
+    assert CHANGED in output
+    assert row(output, "all")[2] == "(+0.000)"  # still compared
+
+
+def test_changed_documents_still_fail_after_a_drop(collection):
+    collection.run("--save")
+    collection.write("badger.md", "Nothing any more.")
+    output = collection.run(code=1)
+    assert CHANGED in output and "WORSE" in output
+
+
+def test_a_better_parser_is_no_change_of_the_documents(collection, monkeypatch):
+    collection.run("--save")
+    monkeypatch.setattr("kb.ingest.scan.PARSER_VERSION", 999)
+    monkeypatch.setattr("kb.ingest.reader.chunk", lambda text, **_: [text, "An extra chunk."])
+    assert CHANGED not in collection.run()
+
+
+def test_a_split_without_scored_questions_fails(collection):
+    collection.save("questions.yaml", [QUESTIONS[0], QUESTIONS[2] | {"split": "check"}])
+    assert "nothing was scored" in collection.run("--split", "check", "--save", code=1).lower()
+    assert not collection.baseline.exists()
+
+
 # Leaks
 
 
@@ -226,16 +270,26 @@ def test_a_missing_document_stops_it_before_anything_is_created(collection, sett
     assert f"kb_eval_{collection.folder.name}" not in databases(settings)
 
 
-def test_a_missing_page_of_the_handbook_stops_it_even_if_no_question_names_it(collection):
-    (collection.folder / "pages.txt").write_text("# pages\n\nteam/_index.md\n")
-    output = collection.refuses()
-    assert "downloaded/team/_index.md" in output and "scripts/fetch-handbook" in output
-
-
 def test_a_named_document_that_cannot_be_indexed_stops_it(collection):
     (collection.folder / "docs" / "badger.md").write_text(" ")
     output = collection.refuses()
     assert "digging" in output and "docs/badger.md" in output and "empty" in output
+
+
+@pytest.mark.parametrize("name", ["finance/fund.md", "hr/pay.md"])
+def test_a_right_document_that_the_user_may_not_see_stops_it(collection, name):
+    collection.save("questions.yaml", [question("coins", "coins", user="bruno", relevant=[name])])
+    assert f"Question coins: bruno may not see docs/{name}" in collection.refuses()
+
+
+def test_a_folder_that_is_listed_only_partly_stops_it(collection):
+    folder = collection.folder / "docs" / "locked"
+    folder.mkdir()
+    folder.chmod(0)
+    try:
+        assert "'docs'" in collection.refuses()
+    finally:
+        folder.chmod(0o755)
 
 
 def test_an_unreadable_file_is_tried_again_by_the_next_run(collection):
@@ -267,13 +321,12 @@ def test_an_updated_index_gives_the_same_results_as_a_new_one(collection, os_cli
     assert len(updated["digging"]) == 2
 
 
-def test_an_index_that_lost_documents_is_filled_again(collection, os_client):
+def test_it_recovers_when_only_its_database_was_deleted(collection, settings):
     before = collection.shown()
-    os_client.delete_by_query(
-        index=f"kb-eval-{collection.folder.name}",
-        body={"query": {"match_all": {}}},
-        refresh=True,
-    )
+    collection.write("bobr.md", "Nad rzeką mieszka stary bóbr.")
+    collection.shown()
+    with server(settings) as conn:
+        conn.execute(f'drop database "kb_eval_{collection.folder.name}"')
     assert collection.shown() == before
 
 

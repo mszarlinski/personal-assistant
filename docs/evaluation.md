@@ -25,13 +25,14 @@ uv run kb eval --split tune     # score only the questions for trying things out
 uv run kb eval --save           # keep the scores as the new baseline
 ```
 
-- The first run reads all files and takes about 20 seconds. Without changes, a run takes about 6 seconds; after an edit, about 13, because the index is built again.
+- A run takes about 20 seconds. Only new and changed files are read, but the index is built again every time, so that leftovers of earlier versions can't influence the scores.
 - The evaluation has its own database, `kb_eval_handbook`, and its own index, `kb-eval-handbook`. It never touches yours.
 - The report has a line for all questions, each language and each kind of question, with the change from the baseline in brackets. Below it are the questions to look into, by their ID in `questions.yaml`.
 - The command fails (exit code 1) after a leak, or if recall or nDCG falls by more than 0.02 in either language. `--save` accepts lower scores, but never a leak.
 - If the questions changed since the baseline was saved, the scores are shown but not compared, and the command doesn't fail because of them.
+- If documents, `company.yaml` or `private.yaml` changed, the scores are still compared, and the report says that a difference may not come from search.
 
-Try changes out on the `tune` questions and confirm them on the `check` questions. Choosing by the `check` scores would make them worthless as a confirmation.
+Try changes out on the `tune` questions and confirm them on the `check` questions. Choosing by the `check` scores would make them worthless as a confirmation. Always run `--split check` before accepting a change: a run without `--split` applies the limits only to all questions together, which can hide a drop in the `check` questions.
 
 **Compare runs from the same project folder.** When documents score equally, search orders them by an ID that depends on where the files are. In another folder, the Polish nDCG came out 0.011 lower with the same documents. Before judging a change in a new checkout, run `kb eval` there without the change.
 
