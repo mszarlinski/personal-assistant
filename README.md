@@ -344,11 +344,13 @@ curl -X DELETE "http://127.0.0.1:9200/kb-eval-my-eval"
 ## Development
 
 ```sh
-uv run pytest          # needs both services running; uses its own test database and index
+uv run pytest              # needs both services running; uses its own test database and index
 uv run ruff check .
-git fetch --tags       # scripts/accept compares the acceptance tests with their tags
-scripts/accept 14      # runs the acceptance tests of tasks 1 to 14
+git fetch --tags --force   # scripts/accept compares the acceptance tests with their tags
+scripts/accept 14          # runs the acceptance tests of tasks 1 to 14
 ```
+
+`--force` is needed because one acceptance test was corrected and its tag replaced. Without it, git keeps the old tag and `scripts/accept` reports a difference.
 
 The code is in `src/kb`, in modules that depend on each other in one direction only, which a test checks:
 
