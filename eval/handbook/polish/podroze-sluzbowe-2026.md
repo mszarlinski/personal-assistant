@@ -2,7 +2,7 @@
 
 *Dokument zmyślony: firma, osoby i liczby nie istnieją.*
 
-Zasady dotyczą wszystkich wyjazdów od 1 stycznia 2026 r. Poprzednie, z 2023 r., straciły ważność.
+Zasady dotyczą wszystkich wyjazdów od 1 stycznia 2026 r. Poprzednie, z 2023 r., przestały obowiązywać.
 
 ## Przed wyjazdem
 

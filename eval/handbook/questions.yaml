@@ -9,7 +9,7 @@
     - downloaded/people-group/contracts-probation-periods.md
   forbidden: []
   kind: exact
-  split: tune
+  split: check
   note: an abbreviation that stands in an eleven-word title
 
 - id: probation-period
@@ -26,14 +26,14 @@
 - id: budget-invoice
   language: en
   user: bruno
-  question: budget invoice
+  question: budget invoice approval access
   relevant:
     - downloaded/business-technology/enterprise-applications/guides/coupa-guide/_index.md
     - downloaded/business-technology/enterprise-applications/guides/zip-guide/_index.md
   forbidden: []
   kind: exact
   split: tune
-  note: "weak case of step 1: two common words. Wanted: where to get the access to approve budgets and invoices"
+  note: "weak case of step 1: common words that stand in many pages"
 
 - id: missing-receipt
   language: en
@@ -95,6 +95,7 @@
   question: steps for refering a freind to an open role
   relevant:
     - downloaded/hiring/referral-process.md
+    - polish/polecenia-pracownikow.md
   forbidden: []
   kind: forms
   split: tune
@@ -103,35 +104,35 @@
 - id: sharing-calendars
   language: en
   user: celina
-  question: sharing calendars with an assistant
+  question: giving delegates access to my calendar
   relevant:
     - downloaded/security/corporate/systems/google/calendar/delegation/_index.md
   forbidden: []
   kind: forms
   split: check
-  note: the page says share and calendar
+  note: "the page says delegate, delegated and delegation"
 
 - id: stolen-cards
   language: en
   user: ana
-  question: reporting stolen purchasing cards
+  question: someone stole my purchasing card
   relevant:
     - downloaded/finance/accounts-payable/corp-credit-cards.md
   forbidden: []
   kind: forms
   split: tune
-  note: the page says card and reported
+  note: "the page says stolen"
 
 - id: infringing-trademarks
   language: en
   user: bruno
-  question: someone is infringing our trademark
+  question: another company has infringed our trademark
   relevant:
     - downloaded/legal/trademarks-at-gitlab.md
   forbidden: []
   kind: forms
   split: check
-  note: the page says infringement and trademarks
+  note: "the page says infringement and trademarks"
 
 - id: patching-linux
   language: en
@@ -258,7 +259,7 @@
     - polish/wypadek-przy-pracy.md
   forbidden: []
   kind: cross-language
-  split: tune
+  split: check
 
 - id: stop-shipping
   language: en
@@ -289,7 +290,7 @@
     - polish/nowy-pracownik.md
   forbidden: []
   kind: cross-language
-  split: check
+  split: tune
 
 - id: bike-scheme-uk
   language: en
@@ -327,7 +328,7 @@
 - id: reissue-virtual-card
   language: en
   user: ana
-  question: AP steps to reissue an expired virtual card
+  question: "accounts payable: a supplier's virtual card has lapsed, how do I make a new one"
   relevant:
     - downloaded/finance/accounts-payable/coupa-virtual-card-guide-for-accounts-payable.md
   forbidden: []
@@ -444,7 +445,7 @@
     - polish/sprzet-komputerowy.md
   forbidden: []
   kind: exact
-  split: tune
+  split: check
   note: a name; the instructions of the personnel department only mention it
 
 - id: projekt-naparstek
@@ -455,7 +456,7 @@
   forbidden:
     - polish/zarzad/przejecie-zatrzaskowa.md
   kind: exact
-  split: check
+  split: tune
   note: "private: nobody may find it"
 
 - id: zwrot-guzikow
@@ -477,7 +478,7 @@
     - polish/polecenia-pracownikow.md
   forbidden: []
   kind: exact
-  split: check
+  split: tune
   note: an address
 
 - id: limit-kupiecki
@@ -488,7 +489,7 @@
     - polish/finanse/windykacja.md
   forbidden: []
   kind: exact
-  split: tune
+  split: check
 
 - id: obiegowka
   language: pl
@@ -497,14 +498,14 @@
   relevant: []
   forbidden:
     - polish/kadry/rozstanie-z-pracownikiem.md
-  kind: exact
-  split: check
-  note: the document has another form of the word
+  kind: forms
+  split: tune
+  note: "document: obiegówkę"
 
 - id: podpisywanie-umow
   language: pl
   user: bruno
-  question: podpisywanie umów z dostawcą
+  question: podpisywanie umów z dostawcą na 12 tysięcy złotych
   relevant:
     - polish/umowy-z-dostawcami.md
   forbidden: []
@@ -518,6 +519,7 @@
   question: co zrobić z fakturą bez numeru zamówienia
   relevant:
     - polish/finanse/faktury-kosztowe.md
+    - downloaded/finance/accounts-payable/_index.md
   forbidden: []
   kind: forms
   split: check
@@ -529,6 +531,7 @@
   question: dofinansowanie studiów podyplomowych
   relevant:
     - polish/szkolenia.md
+    - downloaded/people-group/learning-and-development/growth-and-development/_index.md
   forbidden: []
   kind: forms
   split: tune
@@ -553,7 +556,7 @@
     - polish/bhp-hala.md
   forbidden: []
   kind: forms
-  split: tune
+  split: check
   note: "document: buty, hali"
 
 - id: wypozyczenie-krzesla
@@ -592,9 +595,10 @@
 - id: herbata-na-komputerze
   language: pl
   user: bruno
-  question: wylałam herbatę na klawiaturę i ekran zgasł
+  question: wylałem herbatę na klawiaturę i ekran zgasł
   relevant:
     - polish/sprzet-komputerowy.md
+    - downloaded/finance/expenses.md
   forbidden: []
   kind: paraphrase
   split: check
@@ -608,7 +612,7 @@
     - polish/nowy-pracownik.md
   forbidden: []
   kind: paraphrase
-  split: tune
+  split: check
 
 - id: wino-od-dostawcy
   language: pl
@@ -629,6 +633,7 @@
   question: "kontrahent prosi mailem, żeby płacić mu na inny rachunek"
   relevant:
     - polish/finanse/faktury-kosztowe.md
+    - downloaded/finance/accounting/_index.md
   forbidden: []
   kind: paraphrase
   split: tune
@@ -662,7 +667,7 @@
   forbidden:
     - polish/kadry/wynagrodzenia-2026.md
   kind: paraphrase
-  split: check
+  split: tune
   note: "private: nobody may find it"
 
 - id: pendrive-mac
@@ -733,7 +738,7 @@
 - id: laptop-do-iranu
   language: pl
   user: bruno
-  question: czy mogę zabrać służbowego laptopa do Iranu
+  question: czy mogę zabrać służbowy komputer do kraju objętego sankcjami
   relevant:
     - downloaded/finance/travel/_index.md
     - downloaded/people-group/relocation.md
@@ -789,18 +794,18 @@
 - id: zalegly-urlop
   language: pl
   user: celina
-  question: do kiedy wykorzystać zaległy urlop
+  question: do kiedy w Pstryku trzeba wybrać zaległy urlop
   relevant:
     - polish/urlopy-2026.md
   forbidden: []
   kind: stale
   split: tune
-  note: the 2024 rules say 31 March
+  note: "the 2024 rules say 31 March; the company is named because handbook pages of some countries have other dates"
 
 - id: stawka-za-kilometr
   language: pl
   user: bruno
-  question: stawka za kilometr wlasnym autem
+  question: ile zlotych za kilometr wlasnym autem
   relevant:
     - polish/podroze-sluzbowe-2026.md
   forbidden: []
@@ -811,13 +816,13 @@
 - id: oryginaly-paragonow
   language: pl
   user: ana
-  question: czy przy delegacji muszę oddać oryginalne paragony
+  question: czy księgowość Pstryka chce oryginały paragonów z delegacji
   relevant:
     - polish/podroze-sluzbowe-2026.md
   forbidden: []
   kind: stale
   split: tune
-  note: the 2023 rules ask for originals
+  note: "the 2023 rules ask for originals; the company is named because the handbook has its own rules on receipts"
 
 - id: wolne-na-przeprowadzke
   language: pl

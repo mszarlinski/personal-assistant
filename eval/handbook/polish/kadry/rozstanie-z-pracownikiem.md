@@ -21,7 +21,7 @@ Data odejścia jest dowolna. Możemy zaproponować odprawę, najwyżej trzykrotn
 
 ## Świadectwo pracy
 
-Wydajemy je ostatniego dnia, najpóźniej w ciągu 7 dni. Korektę można zgłosić w ciągu 14 dni.
+Wydajemy je ostatniego dnia, najpóźniej w ciągu 7 dni. O sprostowanie można wystąpić w ciągu 14 dni.
 
 ## Komunikat
 

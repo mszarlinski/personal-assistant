@@ -15,7 +15,7 @@ Nie finansujemy kursów prawa jazdy ani zajęć sportowych.
 
 ## Jak dostać pieniądze
 
-Porozmawiaj z przełożonym, a potem wypełnij formularz „Chcę się uczyć”. Zgoda przychodzi zwykle w ciągu 5 dni. Zapłatę bierze na siebie firma, nie musisz wykładać własnych pieniędzy.
+Porozmawiaj z przełożonym, a potem wypełnij formularz „Chcę się uczyć”. Zgoda przychodzi zwykle w ciągu 5 dni. Koszt pokrywa firma, nie musisz wykładać własnych pieniędzy.
 
 ## Studia
 
