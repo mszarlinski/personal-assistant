@@ -130,6 +130,10 @@ class ProjectionError(Exception):
     """OpenSearch didn't do all of the work. The message never contains document content."""
 
 
+class IndexRefused(Exception):
+    """OpenSearch can't create our index. The message is for the person running the command."""
+
+
 def connect_opensearch(settings: Settings) -> OpenSearch:
     """A client for the commands and the worker. The caller closes it."""
     return OpenSearch(hosts=[settings.opensearch_url], max_retries=0)
@@ -249,19 +253,38 @@ def _refresh(os_client: OpenSearch, index: str) -> None:
 def rebuild(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> int:
     """Replace the index with an empty one and queue every document; returns how many.
 
-    Search finds nothing until the jobs have run. If this fails, run it again. As with `project`,
-    any open transaction is committed first and `conn.transaction()` blocks are refused.
+    Search finds nothing until the jobs have run. If this fails, run it again. The old index stays
+    if OpenSearch refuses the new one (IndexRefused). As with `project`, any open transaction is
+    committed first and `conn.transaction()` blocks are refused.
     """
     conn.commit()
     with conn.transaction():
         # Wait for running projections, whose write could recreate the index without our mapping.
         conn.execute("select pg_advisory_xact_lock(%s)", (INDEX_LOCK,))
+        _try_index_body(os_client, f"{index}-trial")
         os_client.indices.delete(index=index, ignore_unavailable=True, request_timeout=TIMEOUT)
         create_index(os_client, index)
         # Documents are locked before jobs, as everywhere, so that this can't deadlock.
         rows = conn.execute("select id from documents order by id for key share").fetchall()
         enqueue(conn, "project", *[row["id"] for row in rows])
     return len(rows)
+
+
+def _try_index_body(os_client: OpenSearch, name: str) -> None:
+    """Create an empty index like ours and delete it again, or raise IndexRefused."""
+    # One can be left from a rebuild that was interrupted.
+    os_client.indices.delete(index=name, ignore_unavailable=True, request_timeout=TIMEOUT)
+    try:
+        os_client.indices.create(index=name, body=INDEX_BODY, request_timeout=TIMEOUT)
+    except TransportError as e:
+        if not isinstance(e.status_code, int):  # no answer, so nothing was refused
+            raise
+        raise IndexRefused(
+            "OpenSearch can't build the new search index, probably because it lacks the Polish"
+            " dictionary. The old index was not changed. Run `docker compose up -d --wait`, then"
+            " try again."
+        ) from None
+    os_client.indices.delete(index=name, request_timeout=TIMEOUT)
 
 
 def index_contents(os_client: OpenSearch, index: str) -> set[tuple[str, int, str, tuple[str, ...]]]:

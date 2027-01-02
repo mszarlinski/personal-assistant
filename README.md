@@ -5,7 +5,7 @@ Search for a company's files that respects who may see what. It reads local fold
 - **Permissions:** people only find files in folders their groups may see. A folder nobody is given is visible to nobody.
 - **Private files:** you list files and folders that must never be read or shown. Private always wins.
 - **Languages:** documents and searches work in English and Polish, with or without accents. Other forms of a word match too: `invoice` finds `invoices`, and `umowa` finds `umowy` and `umowie`. The exact word counts more. For other Polish forms, type the accents: `umowe` finds `umowę`, but not `umowa`.
-- **Amounts** match with a decimal comma or point: `1234.56` finds `1 234,56` and `1,234.56`.
+- **Amounts** match with a decimal comma or point: `1234.56` finds `1 234,56`, `1,234.56` and `1234,56zł`.
 - **File types:** PDF, Word (`.docx`), Excel (`.xlsx`), Markdown and plain text, up to 10 MB each. Other types are skipped for now, and so are scanned PDFs, because they hold pictures of text.
 
 More steps follow. The [design](docs/superpowers/specs/2026-12-30-knowledge-search-platform-design.md) describes them, and the [backlog](docs/backlog.md) collects later ideas.
@@ -278,7 +278,7 @@ Search finds little until the worker has gone through all documents. If the comm
 
 ## Updating an existing setup
 
-Stop the worker and the API and update the code. Then let Docker apply the current settings of both services. Do this before starting the worker, because OpenSearch needs the Polish dictionary that comes with the code:
+Stop the worker and the API and update the code. Then let Docker apply the current settings of both services. Do this before starting the worker, because OpenSearch needs the Polish dictionary that comes with the code. Without it, the worker stops and says so, and the old index stays:
 
 ```sh
 docker compose up -d --wait

@@ -11,6 +11,7 @@ from psycopg.pq import TransactionStatus
 import kb.search.index
 from kb.access.apply import purge_documents
 from kb.search.index import (
+    IndexRefused,
     ProjectionError,
     create_index,
     index_contents,
@@ -216,6 +217,28 @@ def test_rebuild_empties_an_existing_index_and_keeps_queued_jobs(conn, os_client
     assert index_contents(os_client, index) == set()
     conn.rollback()  # the jobs must already be committed
     assert conn.execute("select count(*) as n from jobs").fetchone()["n"] == 1
+
+
+def test_a_rebuild_that_opensearch_refuses_keeps_the_old_index(conn, os_client, index, monkeypatch):
+    project(conn, os_client, index, job(set_document(conn, "/a.md", ["one"])))
+    before = index_contents(os_client, index)
+    # What OpenSearch says when it doesn't have the dictionary.
+    analysis = {"filter": {"polish": {"type": "hunspell", "locale": "xx_XX"}}}
+    monkeypatch.setattr(kb.search.index, "INDEX_BODY", {"settings": {"analysis": analysis}})
+    with pytest.raises(IndexRefused, match="docker compose up -d --wait"):
+        rebuild(conn, os_client, index)
+    assert index_contents(os_client, index) == before
+    assert conn.execute("select * from jobs").fetchall() == []
+    monkeypatch.undo()
+    rebuild(conn, os_client, index)
+    assert index_contents(os_client, index) == set()
+    assert not os_client.indices.exists(index=f"{index}-trial")  # the trial one is gone
+
+
+def test_a_trial_index_left_by_a_crash_does_not_stop_a_rebuild(conn, os_client, index):
+    os_client.indices.create(index=f"{index}-trial")
+    rebuild(conn, os_client, index)
+    assert not os_client.indices.exists(index=f"{index}-trial")
 
 
 def test_create_index_twice_keeps_the_contents(conn, os_client, index):
