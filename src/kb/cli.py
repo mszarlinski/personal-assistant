@@ -403,12 +403,14 @@ def evaluation(
     path = folder / "baseline.json"
     saved = _read_baseline(path)
     report = evaluate(settings, folder)
-    current = baseline(report.answers)
+    current = baseline(report)
     comparable = saved is not None and saved["questions"] == current["questions"]
     old = saved["scores"][split] if comparable else None
     new = current["scores"][split]
 
     leaked = _print_leaks(report.answers)
+    if not new:
+        raise Problem("Nothing was scored: no question here has a right document.")
     answers = in_split(report.answers, split)
     _print_unread(report)
     _print_scores(new, old)
@@ -418,6 +420,11 @@ def evaluation(
         typer.echo(
             "NOT COMPARED: the questions have changed since the baseline was saved."
             " --save keeps these scores as the new one."
+        )
+    elif saved["documents"] != current["documents"]:
+        typer.echo(
+            "The documents or access rules changed since the baseline,"
+            " so a difference may not come from search."
         )
     worse = drops(new, old) if comparable else []
     for language, metric, before, now in worse:
@@ -441,7 +448,11 @@ def evaluation(
 def _read_baseline(path: Path) -> dict | None:
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
-        _ = saved["questions"], [saved["scores"][split] for split in ("all", *ALLOWED["split"])]
+        _ = (
+            saved["questions"],
+            saved["documents"],
+            [saved["scores"][split] for split in ("all", *ALLOWED["split"])],
+        )
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError):
@@ -464,9 +475,6 @@ def _print_unread(report: Report) -> None:
     if report.unread:
         reasons = ", ".join(f"{reason} {n}" for reason, n in report.unread.items())
         typer.echo(f"Files skipped or not read: {sum(report.unread.values())} ({reasons})")
-    for name in report.unlisted:
-        typer.echo(f"Some folders or files of connection {name} can't be listed.")
-    if report.unread or report.unlisted:
         typer.echo()
 
 

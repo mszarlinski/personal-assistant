@@ -332,7 +332,7 @@ uv run kb eval ~/my-eval --save   # the first time
 uv run kb eval ~/my-eval          # after a change
 ```
 
-The report shows question IDs and can show paths, but no text and no questions. Keep it outside the project as well.
+The report shows question IDs and can show paths, but no text, and no questions except in an error message about a file. Keep it outside the project as well.
 
 The text of these files and your questions are stored in the evaluation's own database and index until you delete them. For the folder `my-eval` (change the port if you use another):
 
