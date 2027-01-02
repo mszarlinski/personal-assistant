@@ -6,8 +6,6 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import PurePath
 
-import yaml
-
 from kb.connectors.base import MAX_BYTES
 from kb.ingest.formats import Skip, docx_text, pdf_text, xlsx_text
 
@@ -23,7 +21,8 @@ OFFICE = {".pdf", ".docx", ".xlsx"}
 SUPPORTED = MARKDOWN | {".txt"} | OFFICE
 
 FRONT_MATTER = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
-MAX_FRONT_MATTER = 20_000  # characters; parsing YAML is slow
+TITLE = re.compile(r"^title:[ \t]*(\S.*)\n?", re.MULTILINE)
+BLOCK_START = re.compile(r"[>|][-+]?")  # the title is on the lines below: too rare to support
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}#(?:[ \t]+(.*))?$")
 PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
@@ -95,30 +94,22 @@ def _clean(text: str) -> str:
 
 
 def _front_matter(text: str) -> tuple[str, str]:
-    """The title in the YAML block at the top, and the text without it and the two lines.
+    """The title in the block at the top, and the text without it and the two `---` lines.
 
     The other fields stay in the text. Without a usable title, nothing is changed.
     """
     block = FRONT_MATTER.match(text)
-    if not block or len(block[1]) > MAX_FRONT_MATTER:
+    field = TITLE.search(block[1]) if block else None
+    if not field:
         return "", text
-    try:
-        fields = yaml.compose(block[1], Loader=yaml.SafeLoader)
-    except Exception:  # noqa: BLE001  # not valid YAML, so ordinary text between two lines
+    title = " ".join(field[1].split())
+    if len(title) > 1 and title[0] == title[-1] and title[0] in "'\"":
+        title = title[1:-1].strip()
+    if not title or BLOCK_START.fullmatch(title):
         return "", text
-    if not isinstance(fields, yaml.MappingNode):
-        return "", text
-    titles = [(key, value) for key, value in fields.value if key.value == "title"]
-    if len(titles) != 1:
-        return "", text
-    key, value = titles[0]
-    start, end = key.start_mark.index, value.end_mark.index
-    # An alias (*name) leads to a value elsewhere in the block, maybe before the key.
-    if value.tag != "tag:yaml.org,2002:str" or not value.value.strip() or end < start:
-        return "", text
-    others = (block[1][:start] + block[1][end:]).strip()
+    others = (block[1][: field.start()] + block[1][field.end() :]).strip()
     body = text[block.end() :]
-    return " ".join(value.value.split()), f"{others}\n\n{body}" if others else body
+    return title, f"{others}\n\n{body}" if others else body
 
 
 def markdown_title(text: str) -> str:
