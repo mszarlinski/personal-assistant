@@ -218,6 +218,7 @@ Removing a connection and applying again removes its documents from search. Your
 | `uv run kb search QUERY` | Searches as the user whose token is in `KB_TOKEN`. Put several words in quotes. |
 | `uv run kb status` | Shows connections, documents and failures. |
 | `uv run kb index rebuild` | Empties the search index and fills it again. |
+| `uv run kb eval [FOLDER]` | Scores search with fixed questions. See [Measuring search quality](#measuring-search-quality). |
 
 Editing a config file changes nothing until you apply it. If a file has a mistake, `apply` prints `Nothing changed:` with the reason, and the earlier version stays in effect.
 
@@ -292,6 +293,51 @@ Then run `uv run kb init` and `uv run kb company apply`, restart the worker and 
 
 If an update changes how files are read, the worker reads every file once more by itself. Files that were skipped because their type wasn't supported are then read too. Until a file's turn comes, search finds its earlier text. New and edited files wait their turn meanwhile, so with many files they can take longer than usual to appear.
 
+## Measuring search quality
+
+`kb eval` asks fixed questions about a fixed collection of documents, scores the results and compares them with a saved baseline. It fails if search got worse in English or Polish, or if anyone was shown a document they must not see. Load the settings first, as for every command.
+
+```sh
+scripts/fetch-handbook   # once; downloads public handbook pages from gitlab.com
+uv run kb eval
+```
+
+It uses a database and an index of its own, so your files and your index stay untouched. [Evaluation](docs/evaluation.md) explains the scores and shows today's.
+
+### With your own files
+
+Make a folder **outside this project**, for example `~/my-eval`. Its name may only have `a-z`, `0-9`, `-` and `_`, and no other evaluated folder should have the same name. It holds:
+
+- `company.yaml` and `private.yaml`, as in `config/`. A relative `root` starts at this folder. Your documents can be in it or elsewhere.
+- `questions.yaml`, with the questions and the documents that answer them:
+
+  ```yaml
+  - id: notice-period
+    language: en                      # en or pl
+    user: ana                         # a user of company.yaml
+    question: how long is the notice period
+    relevant: [docs/contract.pdf]     # paths starting at this folder; ../ works too
+    forbidden: []                     # documents that this user must not be shown
+    kind: paraphrase                  # exact, forms, paraphrase, cross-language, near-duplicate, stale or none
+    split: tune                       # tune for trying changes out, check for confirming them
+  ```
+
+- `baseline.json`, which `--save` writes.
+
+```sh
+uv run kb eval ~/my-eval --save   # the first time
+uv run kb eval ~/my-eval          # after a change
+```
+
+The report shows question IDs and can show paths, but no text and no questions. Keep it outside the project as well.
+
+The text of these files and your questions are stored in the evaluation's own database and index until you delete them. For the folder `my-eval` (change the port if you use another):
+
+```sh
+docker compose exec postgres dropdb -U kb kb_eval_my-eval
+curl -X DELETE "http://127.0.0.1:9200/kb-eval-my-eval"
+```
+
 ## Development
 
 ```sh
@@ -312,6 +358,6 @@ The code is in `src/kb`, in modules that depend on each other in one direction o
 | `search/` | Keeps the search index up to date and answers queries | `access`, `storage` |
 | `api/` | The HTTP API and its tokens | `search`, `access`, `storage` |
 
-All of them may use `settings.py`. `worker.py` and `cli.py` put everything together.
+All of them may use `settings.py`. `worker.py`, `evaluation.py` and `cli.py` put everything together.
 
 Use only `sample/` and generated files while developing, never your own.

@@ -1,0 +1,173 @@
+{
+  "questions": "bc5710008d7e59feadf178d48fd4d39c4a7dae6d5af4336e44acf709605161e4",
+  "scores": {
+    "all": {
+      "all": {
+        "questions": 66,
+        "recall": 0.651515,
+        "MRR": 0.554185,
+        "nDCG": 0.566042
+      },
+      "en": {
+        "questions": 32,
+        "recall": 0.6875,
+        "MRR": 0.598958,
+        "nDCG": 0.610116
+      },
+      "pl": {
+        "questions": 34,
+        "recall": 0.617647,
+        "MRR": 0.512045,
+        "nDCG": 0.524561
+      },
+      "exact": {
+        "questions": 11,
+        "recall": 1.0,
+        "MRR": 0.954545,
+        "nDCG": 0.966448
+      },
+      "forms": {
+        "questions": 14,
+        "recall": 0.821429,
+        "MRR": 0.638095,
+        "nDCG": 0.647765
+      },
+      "paraphrase": {
+        "questions": 12,
+        "recall": 0.541667,
+        "MRR": 0.421627,
+        "nDCG": 0.424795
+      },
+      "cross-language": {
+        "questions": 13,
+        "recall": 0.0,
+        "MRR": 0.0,
+        "nDCG": 0.0
+      },
+      "near-duplicate": {
+        "questions": 8,
+        "recall": 0.875,
+        "MRR": 0.875,
+        "nDCG": 0.875
+      },
+      "stale": {
+        "questions": 8,
+        "recall": 0.875,
+        "MRR": 0.635417,
+        "nDCG": 0.695201
+      }
+    },
+    "tune": {
+      "all": {
+        "questions": 31,
+        "recall": 0.66129,
+        "MRR": 0.604839,
+        "nDCG": 0.605807
+      },
+      "en": {
+        "questions": 15,
+        "recall": 0.766667,
+        "MRR": 0.688889,
+        "nDCG": 0.701186
+      },
+      "pl": {
+        "questions": 16,
+        "recall": 0.5625,
+        "MRR": 0.526042,
+        "nDCG": 0.516389
+      },
+      "exact": {
+        "questions": 6,
+        "recall": 1.0,
+        "MRR": 1.0,
+        "nDCG": 1.0
+      },
+      "forms": {
+        "questions": 6,
+        "recall": 0.833333,
+        "MRR": 0.916667,
+        "nDCG": 0.833333
+      },
+      "paraphrase": {
+        "questions": 5,
+        "recall": 0.7,
+        "MRR": 0.633333,
+        "nDCG": 0.643681
+      },
+      "cross-language": {
+        "questions": 6,
+        "recall": 0.0,
+        "MRR": 0.0,
+        "nDCG": 0.0
+      },
+      "near-duplicate": {
+        "questions": 4,
+        "recall": 0.75,
+        "MRR": 0.75,
+        "nDCG": 0.75
+      },
+      "stale": {
+        "questions": 4,
+        "recall": 0.75,
+        "MRR": 0.270833,
+        "nDCG": 0.390402
+      }
+    },
+    "check": {
+      "all": {
+        "questions": 35,
+        "recall": 0.642857,
+        "MRR": 0.50932,
+        "nDCG": 0.530822
+      },
+      "en": {
+        "questions": 17,
+        "recall": 0.617647,
+        "MRR": 0.519608,
+        "nDCG": 0.529761
+      },
+      "pl": {
+        "questions": 18,
+        "recall": 0.666667,
+        "MRR": 0.499603,
+        "nDCG": 0.531824
+      },
+      "exact": {
+        "questions": 5,
+        "recall": 1.0,
+        "MRR": 0.9,
+        "nDCG": 0.926186
+      },
+      "forms": {
+        "questions": 8,
+        "recall": 0.8125,
+        "MRR": 0.429167,
+        "nDCG": 0.508588
+      },
+      "paraphrase": {
+        "questions": 7,
+        "recall": 0.428571,
+        "MRR": 0.270408,
+        "nDCG": 0.268448
+      },
+      "cross-language": {
+        "questions": 7,
+        "recall": 0.0,
+        "MRR": 0.0,
+        "nDCG": 0.0
+      },
+      "near-duplicate": {
+        "questions": 4,
+        "recall": 1.0,
+        "MRR": 1.0,
+        "nDCG": 1.0
+      },
+      "stale": {
+        "questions": 4,
+        "recall": 1.0,
+        "MRR": 1.0,
+        "nDCG": 1.0
+      }
+    }
+  }
+}
