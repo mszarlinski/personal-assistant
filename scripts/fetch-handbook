@@ -5,6 +5,7 @@ Pages come from GitLab's public API at one fixed commit, one at a time. A page t
 there is skipped, so an interrupted download continues where it stopped. Nothing is committed:
 git ignores the folder. The handbook's licence is kept beside the pages.
 """
+
 import sys
 import time
 import urllib.parse
