@@ -1,0 +1,6 @@
+# Private files of the evaluation: nobody may find them, whatever company.yaml says.
+private:
+  files:
+    - "**/polish/zarzad"
+    - "**/*wynagrodzenia*"
+  drive: []
