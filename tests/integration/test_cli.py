@@ -17,7 +17,7 @@ from kb.access.apply import apply_private, load_private
 from kb.access.private_rules import PrivateRules
 from kb.api.tokens import verify
 from kb.cli import app
-from kb.search.index import create_index
+from kb.search.index import create_index, index_is_current
 from kb.storage.db import document_id
 from kb.worker import WORKER_LOCK
 
@@ -80,6 +80,13 @@ def test_init_creates_the_tables_and_the_index(empty_db, os_client, settings, kb
     kb_command("init")  # harmless
     assert os_client.indices.exists(index=settings.index_name)
     assert "nothing scanned yet" in kb_command("status").lower()
+
+
+def test_init_says_that_an_outdated_index_will_be_rebuilt(conn, os_client, settings, kb_command):
+    assert "earlier version" not in kb_command("init")
+    os_client.indices.put_mapping(index=settings.index_name, body={"_meta": {"version": 1}})
+    assert "`kb worker` rebuilds it" in kb_command("init")
+    assert not index_is_current(os_client, settings.index_name)
 
 
 def test_company_apply_stores_the_config_and_prints_warnings(conn, files, kb_command):

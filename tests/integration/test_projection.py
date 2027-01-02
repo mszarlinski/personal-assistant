@@ -10,7 +10,14 @@ from psycopg.pq import TransactionStatus
 
 import kb.search.index
 from kb.access.apply import purge_documents
-from kb.search.index import ProjectionError, create_index, index_contents, project, rebuild
+from kb.search.index import (
+    ProjectionError,
+    create_index,
+    index_contents,
+    index_is_current,
+    project,
+    rebuild,
+)
 from kb.storage.db import connect, document_id
 from kb.storage.jobs import Job, enqueue
 
@@ -215,6 +222,18 @@ def test_create_index_twice_keeps_the_contents(conn, os_client, index):
     project(conn, os_client, index, job(set_document(conn, "/a.md", ["one"])))
     create_index(os_client, index)
     assert len(index_contents(os_client, index)) == 1
+
+
+def test_only_an_index_of_this_version_is_current(conn, os_client, index):
+    assert index_is_current(os_client, index)
+    os_client.indices.put_mapping(index=index, body={"_meta": {"version": 1}})
+    assert not index_is_current(os_client, index)
+    create_index(os_client, index)  # leaves an existing index alone
+    assert not index_is_current(os_client, index)
+    rebuild(conn, os_client, index)
+    assert index_is_current(os_client, index)
+    os_client.indices.delete(index=index)
+    assert not index_is_current(os_client, index)
 
 
 def test_create_index_from_two_starters(os_client, settings):

@@ -18,6 +18,11 @@ MAX_BATCH_BYTES = 2 * 1024 * 1024
 # against Postgres still hides it, and a rebuild removes it.
 TIMEOUT = 120
 
+# Raise this when a change to INDEX_BODY, or to what is written to the index, needs an index built
+# afresh. The worker then rebuilds it at its next start. Indexes from before there were versions have
+# none.
+INDEX_VERSION = 2
+
 INDEX_BODY = {
     "settings": {
         "number_of_shards": 1,
@@ -49,6 +54,7 @@ INDEX_BODY = {
         },
     },
     "mappings": {
+        "_meta": {"version": INDEX_VERSION},
         "dynamic": "strict",
         "properties": {
             "document_id": {"type": "keyword"},
@@ -92,6 +98,15 @@ def create_index(os_client: OpenSearch, name: str) -> None:
     except RequestError as e:
         if e.error != "resource_already_exists_exception":
             raise
+
+
+def index_is_current(os_client: OpenSearch, name: str) -> bool:
+    """Whether the index exists and was built by this version of the code."""
+    found = os_client.indices.get_mapping(
+        index=name, ignore_unavailable=True, request_timeout=TIMEOUT
+    )
+    mappings = found.get(name, {}).get("mappings", {})
+    return mappings.get("_meta", {}).get("version") == INDEX_VERSION
 
 
 def project(conn: psycopg.Connection, os_client: OpenSearch, index: str, job: Job) -> None:

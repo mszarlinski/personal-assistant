@@ -19,9 +19,10 @@ from kb.ingest.scan import scan
 from kb.search.index import (
     ProjectionError,
     connect_opensearch,
-    create_index,
+    index_is_current,
     project,
     quiet_opensearch_logs,
+    rebuild,
 )
 from kb.settings import Settings
 from kb.storage.db import connect
@@ -69,12 +70,18 @@ def run_worker(settings: Settings, stop: threading.Event, scan_interval: float =
 
 
 def _prepare(conn: psycopg.Connection, settings: Settings) -> None:
-    """Take the lock, which lasts as long as the connection, and clean up after a dead worker."""
+    """Take the lock, which lasts as long as the connection, and clean up after a dead worker.
+
+    An index that is missing or outdated is built again: the lanes fill it from the queued jobs.
+    """
     taken = conn.execute("select pg_try_advisory_lock(%s) as taken", (WORKER_LOCK,)).fetchone()
     if not taken["taken"]:
         raise AlreadyRunning("another worker is already running")
     with connect_opensearch(settings) as os_client:
-        create_index(os_client, settings.index_name)
+        if not index_is_current(os_client, settings.index_name):
+            queued = rebuild(conn, os_client, settings.index_name)
+            if queued:
+                log.info("index_rebuilt documents=%d", queued)
     requeue_running(conn)
 
 
