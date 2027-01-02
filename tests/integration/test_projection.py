@@ -232,13 +232,6 @@ def test_a_rebuild_that_opensearch_refuses_keeps_the_old_index(conn, os_client, 
     monkeypatch.undo()
     rebuild(conn, os_client, index)
     assert index_contents(os_client, index) == set()
-    assert not os_client.indices.exists(index=f"{index}-trial")  # the trial one is gone
-
-
-def test_a_trial_index_left_by_a_crash_does_not_stop_a_rebuild(conn, os_client, index):
-    os_client.indices.create(index=f"{index}-trial")
-    rebuild(conn, os_client, index)
-    assert not os_client.indices.exists(index=f"{index}-trial")
 
 
 def test_create_index_twice_keeps_the_contents(conn, os_client, index):

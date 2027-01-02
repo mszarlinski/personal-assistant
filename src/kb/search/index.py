@@ -261,7 +261,7 @@ def rebuild(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> int:
     with conn.transaction():
         # Wait for running projections, whose write could recreate the index without our mapping.
         conn.execute("select pg_advisory_xact_lock(%s)", (INDEX_LOCK,))
-        _try_index_body(os_client, f"{index}-trial")
+        _check_index_body(os_client, index)
         os_client.indices.delete(index=index, ignore_unavailable=True, request_timeout=TIMEOUT)
         create_index(os_client, index)
         # Documents are locked before jobs, as everywhere, so that this can't deadlock.
@@ -270,12 +270,11 @@ def rebuild(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> int:
     return len(rows)
 
 
-def _try_index_body(os_client: OpenSearch, name: str) -> None:
-    """Create an empty index like ours and delete it again, or raise IndexRefused."""
-    # One can be left from a rebuild that was interrupted.
-    os_client.indices.delete(index=name, ignore_unavailable=True, request_timeout=TIMEOUT)
+def _check_index_body(os_client: OpenSearch, name: str) -> None:
+    """Raise IndexRefused if OpenSearch couldn't create our index. Nothing is created or changed."""
+    template = {"index_patterns": [name], "template": INDEX_BODY}
     try:
-        os_client.indices.create(index=name, body=INDEX_BODY, request_timeout=TIMEOUT)
+        os_client.indices.simulate_template(body=template, request_timeout=TIMEOUT)
     except TransportError as e:
         if not isinstance(e.status_code, int):  # no answer, so nothing was refused
             raise
@@ -284,7 +283,6 @@ def _try_index_body(os_client: OpenSearch, name: str) -> None:
             " dictionary. The old index was not changed. Run `docker compose up -d --wait`, then"
             " try again."
         ) from None
-    os_client.indices.delete(index=name, request_timeout=TIMEOUT)
 
 
 def index_contents(os_client: OpenSearch, index: str) -> set[tuple[str, int, str, tuple[str, ...]]]:
