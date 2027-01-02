@@ -125,6 +125,33 @@ def test_an_amount_matches_however_it_is_written(world, amounts):
         assert len(found(amount)) == 2 * len(amounts), amount
 
 
+def test_an_amount_is_found_next_to_its_currency(world):
+    add, found = world
+    written = ["298,08 zł", "298,08zł", "298,08zl", "298.08PLN", "€298.08", "298,08€", "PLN298,08"]
+    names = "abcdefg"
+    for name, amount in zip(names, written, strict=True):
+        add(name, f"Do zapłaty {amount}.")
+    add("thousands", "Do zapłaty 1 298,08zł.")
+    add("other", "Do zapłaty 298,09.")
+    for query in ("298,08", "298.08", "298,08zł", "298,08 zł", "298.08PLN", "€298.08"):
+        assert set(names) <= set(found(query)), query
+        assert "other" not in found(query), query
+    assert found("1298.08") == found("1 298,08zł")[:1] == ["thousands"]
+
+
+@pytest.mark.parametrize(
+    "code", ["FV2026", "A4", "3.5mm", "UM/2026/17", "FV2026/01", "v1.12.34", "1.12.34b", "B12.5"]
+)
+def test_codes_are_indexed_and_found_as_written(world, os_client, settings, code):
+    add, found = world
+    add("code", f"Symbol {code}, rolka.")
+    add("other", "Symbol inny.")
+    assert found(code) == ["code"]
+    for analyzer in ("folded", "forms", "folded_query", "forms_query"):
+        words = [word for [word] in analyze(os_client, settings, code, analyzer)]
+        assert words == code.lower().split("/"), analyzer
+
+
 def test_a_quantity_before_a_price_hides_neither(world):
     """In a row of an invoice, `2 180,00` can be two numbers or one."""
     add, found = world

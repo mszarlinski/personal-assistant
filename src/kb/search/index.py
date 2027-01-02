@@ -22,12 +22,13 @@ TIMEOUT = 120
 # Raise this when a change to INDEX_BODY, or to what is written to the index, needs an index built
 # afresh. The worker then rebuilds it at its next start. Indexes from before there were versions have
 # none.
-INDEX_VERSION = 4
+INDEX_VERSION = 5
 
+AMOUNTS = ["thousands", "decimal_comma", "currency"]  # in this order
 # Accents can be stored as separate characters, as in many macOS file names.
 FOLDED = {
     "type": "custom",
-    "char_filter": ["thousands", "decimal_comma", "accents"],
+    "char_filter": [*AMOUNTS, "accents"],
     "tokenizer": "standard",
     "filter": ["lowercase", "asciifolding"],
 }
@@ -36,7 +37,7 @@ FOLDED = {
 # (NFC), so accents are dropped after it.
 FORMS = {
     "type": "custom",
-    "char_filter": ["thousands", "decimal_comma"],
+    "char_filter": AMOUNTS,
     "tokenizer": "standard",
     "filter": ["lowercase", "polish", "kstem", "asciifolding", "once"],
 }
@@ -60,6 +61,13 @@ INDEX_BODY = {
                     "type": "pattern_replace",
                     "pattern": "(?<!\\d)(?<!\\d[.,])(\\d+),(\\d{2})(?![.,]?\\d)",
                     "replacement": "$1.$2",
+                },
+                # A space between an amount and letters, as in `298.08zł`. Signs need none.
+                "currency": {
+                    "type": "pattern_replace",
+                    "pattern": "(?<=(?<!\\d)(?<!\\d[.,])\\d{1,12}\\.\\d{2})(?=\\p{L})"
+                    "|(?<=\\p{L})(?=\\d{1,12}\\.\\d{2}(?![.,]?\\d))",
+                    "replacement": " ",
                 },
                 "accents": {
                     "type": "pattern_replace",
