@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from itertools import chain
 
 import psycopg
 from opensearchpy import OpenSearch
@@ -16,6 +17,7 @@ MAX_LIMIT = 50
 PAGE_SIZE = 50
 MAX_PAGES = 10
 SNIPPET = 240
+EXACT_BOOST = 1.5  # how much more a word counts as typed than in another form
 
 _WORD = re.compile(r"[\w\u0300-\u036f]+")  # the range holds accents stored as separate characters
 # Letters that the index's asciifolding filter replaces but Unicode doesn't decompose.
@@ -89,7 +91,7 @@ def search(
 
 
 def _clean(query: str, limit: int) -> str:
-    query = query.strip()
+    query = unicodedata.normalize("NFC", query).strip()  # as in the index
     if not query:
         raise InvalidQuery("the query is empty")
     if len(query) > MAX_QUERY:
@@ -121,18 +123,22 @@ def _candidates(
     # documents use a word. This is an accepted limit, described in the design.
     matches = {
         "query": query,
-        "fields": ["title^2", "text"],
         "type": "cross_fields",  # share word counts, so a word common in titles still counts there
     }
+    exact = {"fields": ["title^2", "text"], "boost": EXACT_BOOST}
+    forms = {"fields": ["title.forms^2", "text.forms"]}
     body = {
         "query": {
             "bool": {
-                "must": {"multi_match": matches},
+                "should": [{"multi_match": matches | exact}, {"multi_match": matches | forms}],
+                "minimum_should_match": 1,
                 "filter": {"terms": {"access": principals}},
             }
         },
         "collapse": {"field": "document_id"},
-        "sort": ["_score", "document_id"],  # equal scores need a fixed order for paging
+        # Equal scores need a fixed order for paging. The ID comes last, because it depends on where
+        # the files are, so scores of `kb eval` would differ between folders.
+        "sort": ["_score", "title.sort", "document_id"],
         "from": page * PAGE_SIZE,
         "size": PAGE_SIZE,
         "_source": ["document_id", "ordinal"],
@@ -170,12 +176,16 @@ def _confirm(conn: psycopg.Connection, user_id: str, candidates: dict[str, int])
 
 
 def _snippet(text: str, query: str) -> str:
-    """The part of the text around the first query word that occurs in it, or its start."""
+    """The part of the text around the first query word that occurs in it, or else around the first
+    that begins like a word in it, which is probably another form. Without either, its start."""
     positions: dict[str, int] = {}
     for match in _WORD.finditer(text):
         positions.setdefault(_fold(match[0]), match.start())
-    words = (_fold(word) for word in _WORD.findall(query))
-    found = next((positions[w] for w in words if w in positions), 0)
+    words = [_fold(word) for word in _WORD.findall(query)]
+    exact = (positions[w] for w in words if w in positions)
+    beginnings = [w[: max(4, len(w) - 3)] for w in words if len(w) >= 4]
+    similar = (at for b in beginnings for word, at in positions.items() if word.startswith(b))
+    found = next(chain(exact, similar), 0)
     start = max(0, min(found - SNIPPET // 2, len(text) - SNIPPET))
     return text[start : start + SNIPPET]
 

@@ -1,5 +1,6 @@
 """The `kb` commands."""
 
+import json
 import logging
 import os
 import signal
@@ -7,7 +8,8 @@ import socket
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import PurePath
+from pathlib import Path, PurePath
+from typing import Annotated, Literal
 
 import httpx
 import psycopg
@@ -24,8 +26,28 @@ from kb.api.app import create_app
 from kb.api.tokens import issue
 from kb.connectors.base import RetryLater
 from kb.connectors.filesystem import FilesystemConnector
+from kb.evaluation import (
+    ALLOWED,
+    MAX_DROP,
+    METRICS,
+    TOP,
+    Answer,
+    EvaluationError,
+    Report,
+    baseline,
+    drops,
+    evaluate,
+    in_split,
+)
 from kb.ingest.content import SUPPORTED
-from kb.search.index import connect_opensearch, create_index, rebuild
+from kb.search.index import (
+    IndexRefused,
+    connect_opensearch,
+    create_index,
+    index_is_current,
+    rebuild,
+)
+from kb.search.query import MAX_LIMIT
 from kb.settings import Settings, SettingsError, api_port, config_dir, load_settings
 from kb.storage.db import connect, migrate
 from kb.worker import AlreadyRunning, run_worker
@@ -46,7 +68,7 @@ class _Commands(TyperGroup):
     def invoke(self, ctx):
         try:
             return super().invoke(ctx)
-        except (Problem, ConfigError) as e:
+        except (Problem, ConfigError, EvaluationError, IndexRefused) as e:
             message = str(e)
         except SettingsError as e:
             message = f"{e}. See .env.example."
@@ -209,7 +231,10 @@ def init() -> None:
         migrate(conn)
     with connect_opensearch(settings) as os_client:
         create_index(os_client, settings.index_name)
+        current = index_is_current(os_client, settings.index_name)
     typer.echo("The database tables and the search index are ready.")
+    if not current:
+        typer.echo("The index is from an earlier version. `kb worker` rebuilds it when it starts.")
 
 
 @app.command()
@@ -360,3 +385,132 @@ def index_rebuild() -> None:
             " Postgres and OpenSearch run, then run `kb index rebuild` again."
         ) from None
     typer.echo(f"The index is empty and {_count(queued, 'document')} queued. The worker fills it.")
+
+
+# Evaluation
+
+
+@app.command("eval")
+def evaluation(
+    folder: Annotated[
+        Path, typer.Argument(help="Holds the documents, company.yaml, private.yaml, questions.yaml")
+    ] = Path("eval/handbook"),
+    split: Annotated[
+        Literal["all", "tune", "check"], typer.Option(help="Score only these questions")
+    ] = "all",
+    save: Annotated[bool, typer.Option("--save", help="Keep the scores as the baseline")] = False,
+) -> None:
+    """Score search with the questions of a folder, and compare with its saved baseline.
+
+    Fails if anyone is shown a document they must not see, or if a language got worse.
+    """
+    settings = load_settings()
+    logging.basicConfig(handlers=[logging.NullHandler()])  # document IDs are for no log either
+    path = folder / "baseline.json"
+    saved = _read_baseline(path)
+    report = evaluate(settings, folder)
+    current = baseline(report)
+    comparable = saved is not None and saved["questions"] == current["questions"]
+    old = saved["scores"][split] if comparable else None
+    new = current["scores"][split]
+
+    leaked = _print_leaks(report.answers)
+    if not new:
+        raise Problem("Nothing was scored: no question here has a right document.")
+    answers = in_split(report.answers, split)
+    _print_unread(report)
+    _print_scores(new, old)
+    if saved is None:
+        typer.echo("There is no baseline to compare with. --save keeps these scores as one.")
+    elif not comparable:
+        typer.echo(
+            "NOT COMPARED: the questions have changed since the baseline was saved."
+            " --save keeps these scores as the new one."
+        )
+    elif saved["documents"] != current["documents"]:
+        typer.echo(
+            "The documents or access rules changed since the baseline,"
+            " so a difference may not come from search."
+        )
+    worse = drops(new, old) if comparable else []
+    for language, metric, before, now in worse:
+        typer.echo(
+            f"WORSE: {metric} for {language} fell from {before:.3f} to {now:.3f}."
+            f" At most {MAX_DROP} is accepted."
+        )
+    _print_questions(answers)
+
+    if leaked:
+        if save:
+            typer.echo("The baseline was not saved, because of the forbidden results.", err=True)
+        raise typer.Exit(1)
+    if save:
+        path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
+        typer.echo("\nSaved as the new baseline.")
+    elif worse:
+        raise typer.Exit(1)
+
+
+def _read_baseline(path: Path) -> dict | None:
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        _ = (
+            saved["questions"],
+            saved["documents"],
+            [saved["scores"][split] for split in ("all", *ALLOWED["split"])],
+        )
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Problem(f"{path} is damaged. Restore it, or delete it and use --save.") from None
+    return saved
+
+
+def _print_leaks(answers: list[Answer]) -> bool:
+    leaks = [(a.question, name) for a in answers for name in a.leaks]
+    if leaks:
+        typer.echo(f"FORBIDDEN: {_count(len(leaks), 'result')} that the user must not see.")
+    for question, name in leaks:
+        typer.echo(_plain(f"{question.user} was shown {name} (question {question.id})"))
+    if leaks:
+        typer.echo()
+    return bool(leaks)
+
+
+def _print_unread(report: Report) -> None:
+    if report.unread:
+        reasons = ", ".join(f"{reason} {n}" for reason, n in report.unread.items())
+        typer.echo(f"Files skipped or not read: {sum(report.unread.values())} ({reasons})")
+        typer.echo()
+
+
+def _print_scores(new: dict, old: dict | None) -> None:
+    """One line for all questions, each language and each kind, with the change in brackets."""
+    typer.echo(f"{'':16}{'questions':>9}" + "".join(f"  {metric:<14}" for metric in METRICS))
+    for name, row in new.items():
+        line = f"{name:16}{row['questions']:>9}"
+        for metric in METRICS:
+            cell = f"{row[metric]:.3f}"
+            if old:
+                change = round(row[metric] - old[name][metric], 3) + 0.0  # never "-0.000"
+                cell += f" ({change:+.3f})"
+            line += f"  {cell:<14}"
+        typer.echo(line.rstrip())
+
+
+def _print_questions(answers: list[Answer]) -> None:
+    """The questions to look into, by ID."""
+    missed = []
+    for a in answers:
+        found = len(set(a.question.relevant).intersection(a.shown[:TOP]))
+        if found < len(a.question.relevant):
+            q = a.question
+            missed.append(f"{q.id} ({q.language}, {q.kind}): {found} of {len(q.relevant)}")
+    typer.echo(f"\nRight documents not all in the first {TOP}: {_count(len(missed), 'question')}")
+    for line in missed:
+        typer.echo(f"  {_plain(line)}")
+    unanswered = [a for a in answers if not a.question.relevant]
+    typer.echo(f"\nWithout a right document, and their results: {len(unanswered)}")
+    for a in unanswered:
+        number = f"{MAX_LIMIT} or more" if len(a.shown) == MAX_LIMIT else len(a.shown)
+        typer.echo(f"  {_plain(a.question.id)} ({a.question.language}): {number}")

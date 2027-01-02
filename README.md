@@ -4,10 +4,11 @@ Search for a company's files that respects who may see what. It reads local fold
 
 - **Permissions:** people only find files in folders their groups may see. A folder nobody is given is visible to nobody.
 - **Private files:** you list files and folders that must never be read or shown. Private always wins.
-- **Languages:** documents and searches work in English and Polish, with or without accents. Word forms don't match yet: a search for `invoice` doesn't find `invoices`.
-- **File types:** Markdown and plain text, up to 10 MB each. Other types are skipped for now.
+- **Languages:** documents and searches work in English and Polish, with or without accents. Other forms of a word match too: `invoice` finds `invoices`, and `umowa` finds `umowy` and `umowie`. The exact word counts more. For other Polish forms, type the accents: `umowe` finds `umowę`, but not `umowa`. Names need their capital letter in the same way: `Gdańska` finds `Gdańsk`, but `gdańska` doesn't.
+- **Amounts** match with a decimal comma or point: `1234.56` finds `1 234,56`, `1,234.56` and `1234,56zł`.
+- **File types:** PDF, Word (`.docx`), Excel (`.xlsx`), Markdown and plain text, up to 10 MB each. Other types are skipped for now, and so are scanned PDFs, because they hold pictures of text.
 
-This is the first of several steps. The [design](docs/superpowers/specs/2026-12-30-knowledge-search-platform-design.md) describes the rest, and the [backlog](docs/backlog.md) collects later ideas.
+More steps follow. The [design](docs/superpowers/specs/2026-12-30-knowledge-search-platform-design.md) describes them, and the [backlog](docs/backlog.md) collects later ideas.
 
 > **Keep your own files outside this folder**, and also anything derived from them, such as search results, logs or copies of the database. If you use an AI coding assistant in this project, it sends what it reads here to its provider. The files in `sample/` are invented and safe to share.
 
@@ -67,7 +68,7 @@ stateDiagram-v2
 These are the states that `kb status` counts. A document in any state becomes `purged` when its file is deleted or made private.
 
 1. **Found.** Every 10 seconds the worker lists your folders, without opening any file. Files that match a private rule are left out at this point. A new file is stored as `pending`, with its path and the groups that may see it.
-2. **Read.** The worker checks the private rules again, opens the file and splits its text into passages of up to 1,200 characters. It checks the rules once more before storing them. The document is now `indexed`. A file of an unsupported type, or one that is too large, empty or not text, is `skipped`. One that can't be read after several attempts is `failed`.
+2. **Read.** The worker checks the private rules again, opens the file and splits its text into passages of up to 1,200 characters. It checks the rules once more before storing them. The document is now `indexed`. A file that can't be used, for example because it is a scanned PDF or needs a password, is `skipped`; one of an unsupported type isn't even opened. One that can't be read after several attempts is `failed`.
 3. **Made searchable.** The passages are copied to the search index, usually within seconds.
 4. **Searched.** The index suggests matches. Postgres then checks that the document still exists, isn't private and may be seen by this person, and supplies the text that is shown.
 5. **Edited.** The next scan notices the change and the file is read again. Until then, search finds the earlier version.
@@ -158,11 +159,12 @@ uv run kb search marmalade
 
 Once `status` shows `indexed: 6`, Ana finds the budget. Results can take a few more seconds to appear. The order of results means little with so few files.
 
-Polish works with and without accents. Both of these find the Polish Wi-Fi guide:
+Polish works with and without accents, and in any form of a word. All of these find the Polish Wi-Fi guide:
 
 ```sh
 uv run kb search hasło
 uv run kb search haslo
+uv run kb search hasłem
 ```
 
 **6. Search as Bruno.** He finds the travel policies but not the budget.
@@ -218,6 +220,7 @@ Removing a connection and applying again removes its documents from search. Your
 | `uv run kb search QUERY` | Searches as the user whose token is in `KB_TOKEN`. Put several words in quotes. |
 | `uv run kb status` | Shows connections, documents and failures. |
 | `uv run kb index rebuild` | Empties the search index and fills it again. |
+| `uv run kb eval [FOLDER]` | Scores search with fixed questions. See [Measuring search quality](#measuring-search-quality). |
 
 Editing a config file changes nothing until you apply it. If a file has a mistake, `apply` prints `Nothing changed:` with the reason, and the earlier version stays in effect.
 
@@ -245,7 +248,7 @@ Under `access` in `company.yaml`, name real folders, not links to them: `kb comp
 
 - `pending`: found, not read yet.
 - `indexed`: read. It can be searched a moment later.
-- `skipped`: an unsupported type, too large, empty or not text.
+- `skipped`: an unsupported type, too large, empty, not text, a PDF without text such as a scan, protected with a password, or damaged.
 - `failed`: couldn't be read after several attempts.
 - `purged`: removed or private. Only an ID without a name or text is left.
 
@@ -266,7 +269,6 @@ Rebuild the index after any of these, with the worker running:
 
 - OpenSearch hung for a while, or the worker was killed. Removed text can then be left in the index. Search still hides it, and the rebuild deletes it.
 - Postgres was restored from a backup.
-- An update changed how the index is built.
 
 ```sh
 uv run kb index rebuild
@@ -276,7 +278,7 @@ Search finds little until the worker has gone through all documents. If the comm
 
 ## Updating an existing setup
 
-After updating the code, let Docker apply the current settings of both services:
+Stop the worker and the API and update the code. Then let Docker apply the current settings of both services. Do this before starting the worker, because OpenSearch needs the Polish dictionary that comes with the code. Without it, the worker stops and says so, and the old index stays:
 
 ```sh
 docker compose up -d --wait
@@ -288,16 +290,67 @@ Early versions let OpenSearch keep the text of searches in indexes named `top_qu
 curl -X DELETE "http://127.0.0.1:9200/top_queries-*"
 ```
 
-Then run `uv run kb init` and `uv run kb company apply`, restart the worker and the API, and rebuild the index if the update changed it.
+Then run `uv run kb init` and `uv run kb company apply`, and start the worker and the API again.
+
+The rest happens by itself. If the update changes the search index, the worker builds it again when it starts and logs `index_rebuilt`. Search fails or finds little until the worker has gone through all documents.
+
+If the update changes how files are read, the worker reads every file once more. Files that were skipped because their type wasn't supported are then read too. Until a file's turn comes, search finds its earlier text. New and edited files wait their turn meanwhile, so with many files they can take longer than usual to appear.
+
+## Measuring search quality
+
+`kb eval` asks fixed questions about a fixed collection of documents, scores the results and compares them with a saved baseline. It fails if search got worse in English or Polish, or if anyone was shown a document they must not see. Load the settings first, as for every command.
+
+```sh
+scripts/fetch-handbook   # once; downloads public handbook pages from gitlab.com
+uv run kb eval
+```
+
+It uses a database and an index of its own, so your files and your index stay untouched. [Evaluation](docs/evaluation.md) explains the scores and shows today's.
+
+### With your own files
+
+Make a folder **outside this project**, for example `~/my-eval`. Its name may only have `a-z`, `0-9`, `-` and `_`, and no other evaluated folder should have the same name. It holds:
+
+- `company.yaml` and `private.yaml`, as in `config/`. A relative `root` starts at this folder. Your documents can be in it or elsewhere.
+- `questions.yaml`, with the questions and the documents that answer them:
+
+  ```yaml
+  - id: notice-period
+    language: en                      # en or pl
+    user: ana                         # a user of company.yaml
+    question: how long is the notice period
+    relevant: [docs/contract.pdf]     # paths starting at this folder; ../ works too
+    forbidden: []                     # documents that this user must not be shown
+    kind: paraphrase                  # exact, forms, paraphrase, cross-language, near-duplicate, stale or none
+    split: tune                       # tune for trying changes out, check for confirming them
+  ```
+
+- `baseline.json`, which `--save` writes.
+
+```sh
+uv run kb eval ~/my-eval --save   # the first time
+uv run kb eval ~/my-eval          # after a change
+```
+
+The report shows question IDs and can show paths, but no text, and no questions except in an error message about a file. Keep it outside the project as well.
+
+The text of these files and your questions are stored in the evaluation's own database and index until you delete them. For the folder `my-eval` (change the port if you use another):
+
+```sh
+docker compose exec postgres dropdb -U kb kb_eval_my-eval
+curl -X DELETE "http://127.0.0.1:9200/kb-eval-my-eval"
+```
 
 ## Development
 
 ```sh
-uv run pytest          # needs both services running; uses its own test database and index
+uv run pytest              # needs both services running; uses its own test database and index
 uv run ruff check .
-git fetch --tags       # scripts/accept compares the acceptance tests with their tags
-scripts/accept 10      # runs the acceptance tests of tasks 1 to 10
+git fetch --tags --force   # scripts/accept compares the acceptance tests with their tags
+scripts/accept 14          # runs the acceptance tests of tasks 1 to 14
 ```
+
+`--force` is needed because one acceptance test was corrected and its tag replaced. Without it, git keeps the old tag and `scripts/accept` reports a difference.
 
 The code is in `src/kb`, in modules that depend on each other in one direction only, which a test checks:
 
@@ -310,6 +363,6 @@ The code is in `src/kb`, in modules that depend on each other in one direction o
 | `search/` | Keeps the search index up to date and answers queries | `access`, `storage` |
 | `api/` | The HTTP API and its tokens | `search`, `access`, `storage` |
 
-All of them may use `settings.py`. `worker.py` and `cli.py` put everything together.
+All of them may use `settings.py`. `worker.py`, `evaluation.py` and `cli.py` put everything together.
 
 Use only `sample/` and generated files while developing, never your own.

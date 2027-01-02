@@ -7,7 +7,8 @@ import kb
 
 SOURCE = Path(kb.__file__).parent
 
-# Each module may import only these, and itself. cli.py and worker.py may import anything.
+# Each module may import only these, and itself. cli.py, worker.py and evaluation.py may import
+# anything.
 ALLOWED = {
     "settings": set(),
     "storage": {"settings"},
@@ -36,7 +37,7 @@ def test_modules_import_only_what_they_may():
     for path in SOURCE.rglob("*.py"):
         file = path.relative_to(SOURCE)
         module = file.parts[0].removesuffix(".py")
-        if module in ("__init__", "cli", "worker"):
+        if module in ("__init__", "cli", "worker", "evaluation"):
             continue
         wrong += [
             f"{file} imports {m}" for m in imported_modules(path) - ALLOWED[module] - {module}

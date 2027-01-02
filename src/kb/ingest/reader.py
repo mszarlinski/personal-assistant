@@ -8,7 +8,7 @@ import psycopg
 from kb.access.apply import load_company, load_private, purge_documents
 from kb.connectors.base import ItemGone, ItemPrivate, ItemUnreadable, RetryLater
 from kb.connectors.filesystem import FilesystemConnector
-from kb.ingest.content import Skip, chunk, parse
+from kb.ingest.content import Skip, chunk, parse, supported_type
 from kb.storage.jobs import Job, enqueue, finish, retry
 
 log = logging.getLogger(__name__)
@@ -47,10 +47,12 @@ def _ingest(conn: psycopg.Connection, job: Job) -> None:
 
     source_id = document["source_id"]
     state, reason, title, chunks = "indexed", None, None, []
+    filename = posixpath.basename(source_id)
     try:
+        supported_type(filename)  # before fetching, so that other files are never opened
         data = FilesystemConnector(connection, private[0]).fetch(source_id)
-        parsed = parse(posixpath.basename(source_id), data)
-        title, chunks = parsed.title, chunk(parsed.text)
+        parsed = parse(filename, data)
+        title, chunks = parsed.title, chunk(parsed.text, by_line=parsed.by_line)
     except Skip as e:
         state, reason = "skipped", e.reason
     except ItemPrivate:
