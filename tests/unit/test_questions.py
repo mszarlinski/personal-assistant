@@ -51,7 +51,6 @@ def test_reads_every_field_and_an_optional_note(tmp_path):
         ({"forbidden": ["polish/siec.md"]}, "twice"),
         ({"relevant": []}, "no document"),
         ({"kind": "none"}, "none"),
-        ({"kind": "none", "relevant": [], "forbidden": ["a.md"]}, "none"),
     ],
 )
 def test_refuses_a_wrong_entry_and_names_it(tmp_path, change, message):
@@ -81,3 +80,8 @@ def test_refuses_a_file_that_is_not_a_list_of_questions(tmp_path, text):
 def test_a_question_nobody_may_answer_needs_only_forbidden_documents(tmp_path):
     [q] = load(tmp_path, GOOD | {"relevant": [], "forbidden": ["a.md"]})
     assert (q.relevant, q.forbidden) == ([], ["a.md"])
+
+
+def test_a_question_without_an_answer_may_name_forbidden_documents(tmp_path):
+    entry = GOOD | {"kind": "none", "relevant": [], "forbidden": ["hr/pay.md"]}
+    assert load(tmp_path, entry) == [Question(**entry)]
