@@ -327,6 +327,14 @@ def test_title_match_ranks_above_body_match(world):
     assert titles(world.search("ana", "invoice")) == ["invoice plan"] * 8 + ["note"]
 
 
+def test_equal_scores_are_ordered_by_title(world):
+    """Not by ID, which depends on where the files are. Case and accents make no difference."""
+    expected = ["Świt", "swit 1", "ŚWIT 2", "świt 3", "Świt 4", "swit 5"]
+    for number, title in enumerate(reversed(expected)):
+        world.index(f"{number}.md", "budget", title=title)
+    assert titles(world.search("ana", "budget")) == expected
+
+
 def test_limit(world):
     for i in range(3):
         world.index(f"{i}.md", "budget")

@@ -132,7 +132,9 @@ def _candidates(
             }
         },
         "collapse": {"field": "document_id"},
-        "sort": ["_score", "document_id"],  # equal scores need a fixed order for paging
+        # Equal scores need a fixed order for paging. The ID comes last, because it depends on where
+        # the files are, so scores of `kb eval` would differ between folders.
+        "sort": ["_score", "title.sort", "document_id"],
         "from": page * PAGE_SIZE,
         "size": PAGE_SIZE,
         "_source": ["document_id", "ordinal"],

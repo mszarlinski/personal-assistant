@@ -33,7 +33,7 @@ uv run kb eval --save           # keep the scores as the new baseline
 
 Try changes out on the `tune` questions and confirm them on the `check` questions. Choosing by the `check` scores would make them worthless as a confirmation.
 
-**Compare runs from the same project folder.** When documents score equally, search orders them by an ID that depends on where the files are. In another folder, the Polish nDCG came out 0.011 lower with the same documents. Before judging a change in a new checkout, run `kb eval` there without the change.
+The scores don't depend on where the project folder is: documents that score equally are ordered by title.
 
 ## Today's baseline: keyword search
 

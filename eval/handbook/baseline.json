@@ -5,26 +5,26 @@
       "all": {
         "questions": 66,
         "recall": 0.651515,
-        "MRR": 0.554185,
-        "nDCG": 0.566042
+        "MRR": 0.544084,
+        "nDCG": 0.558466
       },
       "en": {
         "questions": 32,
         "recall": 0.6875,
-        "MRR": 0.598958,
-        "nDCG": 0.610116
+        "MRR": 0.59375,
+        "nDCG": 0.606025
       },
       "pl": {
         "questions": 34,
         "recall": 0.617647,
-        "MRR": 0.512045,
-        "nDCG": 0.524561
+        "MRR": 0.497339,
+        "nDCG": 0.513706
       },
       "exact": {
         "questions": 11,
         "recall": 1.0,
-        "MRR": 0.954545,
-        "nDCG": 0.966448
+        "MRR": 0.909091,
+        "nDCG": 0.932896
       },
       "forms": {
         "questions": 14,
@@ -53,22 +53,22 @@
       "stale": {
         "questions": 8,
         "recall": 0.875,
-        "MRR": 0.635417,
-        "nDCG": 0.695201
+        "MRR": 0.614583,
+        "nDCG": 0.678835
       }
     },
     "tune": {
       "all": {
         "questions": 31,
         "recall": 0.66129,
-        "MRR": 0.604839,
-        "nDCG": 0.605807
+        "MRR": 0.599462,
+        "nDCG": 0.601583
       },
       "en": {
         "questions": 15,
         "recall": 0.766667,
-        "MRR": 0.688889,
-        "nDCG": 0.701186
+        "MRR": 0.677778,
+        "nDCG": 0.692457
       },
       "pl": {
         "questions": 16,
@@ -109,16 +109,16 @@
       "stale": {
         "questions": 4,
         "recall": 0.75,
-        "MRR": 0.270833,
-        "nDCG": 0.390402
+        "MRR": 0.229167,
+        "nDCG": 0.357669
       }
     },
     "check": {
       "all": {
         "questions": 35,
         "recall": 0.642857,
-        "MRR": 0.50932,
-        "nDCG": 0.530822
+        "MRR": 0.495034,
+        "nDCG": 0.520277
       },
       "en": {
         "questions": 17,
@@ -129,14 +129,14 @@
       "pl": {
         "questions": 18,
         "recall": 0.666667,
-        "MRR": 0.499603,
-        "nDCG": 0.531824
+        "MRR": 0.471825,
+        "nDCG": 0.51132
       },
       "exact": {
         "questions": 5,
         "recall": 1.0,
-        "MRR": 0.9,
-        "nDCG": 0.926186
+        "MRR": 0.8,
+        "nDCG": 0.852372
       },
       "forms": {
         "questions": 8,

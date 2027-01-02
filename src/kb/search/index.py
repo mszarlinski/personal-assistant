@@ -39,6 +39,13 @@ INDEX_BODY = {
                     "filter": ["lowercase", "asciifolding"],
                 }
             },
+            "normalizer": {
+                "folded": {
+                    "type": "custom",
+                    "char_filter": ["accents"],
+                    "filter": ["lowercase", "asciifolding"],
+                }
+            },
         },
     },
     "mappings": {
@@ -48,7 +55,11 @@ INDEX_BODY = {
             "ordinal": {"type": "integer"},
             "doc_version": {"type": "long"},
             "access": {"type": "keyword"},
-            "title": {"type": "text", "analyzer": "folded"},
+            "title": {
+                "type": "text",
+                "analyzer": "folded",
+                "fields": {"sort": {"type": "keyword", "normalizer": "folded"}},
+            },
             "text": {"type": "text", "analyzer": "folded"},
         },
     },
