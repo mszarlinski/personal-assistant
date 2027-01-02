@@ -82,3 +82,11 @@ The first pull request covers normal use, plus every permission and private-file
 
 - **Decide:** `GET /connections` shows every connection's name and status to any signed-in user, even for folders they can't see. An administrator role, needed for the dashboard, would settle it.
 - Files of unsupported types are read, up to 10 MB each, before they are skipped. That is slow for folders of photos or videos; checking the name first would avoid it.
+
+## Reading files: known gaps
+
+- Word: headers, footers, footnotes, text boxes, automatic list numbers such as "§ 3", and text inside custom XML are not read. A table inside a table cell becomes one line.
+- PDF: words split by a hyphen at the end of a line are not joined.
+- Excel: later passages of a long table don't repeat the column names; durations and very small numbers look unusual; formulas saved without a value are empty.
+- After an update that changes how files are read, new and edited files wait until all others have been read again. Reading them first would help with large collections.
+- There is no time limit for reading one file, so a damaged one could hold up all others until the worker is restarted.

@@ -28,9 +28,8 @@ MAX_TEXT = 5_000_000  # characters; files with more are skipped
 MAX_UNZIPPED = 100 * 1024 * 1024  # Word and Excel files are ZIP files, which can expand enormously
 MAX_ROWS = 1_048_576  # the most that Excel allows in a sheet
 
-# The end of a number format such as 0.00%, with its decimals. A percent sign after a backslash is
-# only text. The digits of a percentage are never limited, as Excel's largest number has 309.
-PERCENT = re.compile(r"(?:\.([0#?]+))?[^0#?.]*(?<!\\)%$")
+PERCENT = re.compile(r"(?:\.([0#?]+)|[0#?])(?:\\? )*%")  # a digit, then the percent sign
+# The digits of a percentage are never limited, as Excel's largest number has 309.
 ALL_DIGITS = Context(prec=400, rounding=ROUND_HALF_UP)
 
 

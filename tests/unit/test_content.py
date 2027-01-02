@@ -157,6 +157,11 @@ def test_heading_with_many_interior_spaces_is_fast():
     assert timed(lambda: parse("a.md", data)).title == "a"
 
 
+def test_front_matter_title_with_many_interior_spaces_is_fast():
+    data = b"---\ntitle: a" + b" " * 200_000 + b"b\n---\nbody"
+    assert timed(lambda: parse("a.md", data)).title == "a b"
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -182,7 +187,7 @@ def test_front_matter_gives_the_title():
 def test_other_front_matter_stays_searchable():
     parsed = parse("a.md", b"---\nClient: Acme\ntitle: Offer\ntags: [x, y]\n---\n# Heading\n")
     assert parsed.title == "Offer"
-    assert parsed.text == "Client: Acme\n\ntags: [x, y]\n\n# Heading\n"
+    assert parsed.text == "Client: Acme\ntags: [x, y]\n\n# Heading\n"
 
 
 @pytest.mark.parametrize("ending", ["\n", "\r\n"])
@@ -192,9 +197,24 @@ def test_front_matter_with_either_line_ending_and_a_byte_order_mark(ending):
     assert (parsed.title, parsed.text) == ("Urlopy: zasady", "Treść")
 
 
-def test_front_matter_title_over_several_lines_is_taken_out_whole():
-    parsed = parse("a.md", b"---\ntitle: >\n  Long\n  title\nday: 2026-02-31\n---\nbody")
-    assert (parsed.title, parsed.text) == ("Long title", "day: 2026-02-31\n\nbody")
+@pytest.mark.parametrize(
+    "line,title",
+    [
+        ("title: 2026", "2026"),
+        ("title:\tPlan: part 2  ", "Plan: part 2"),
+        ("title: 'Quoted'", "Quoted"),
+        ("title: \"Not closed'", "\"Not closed'"),
+        ("title: > 5 people", "> 5 people"),
+        ("title: First\ntitle: Second", "First"),
+    ],
+)
+def test_front_matter_title_is_the_rest_of_its_line(line, title):
+    assert parse("a.md", f"---\n{line}\n---\n# Heading\n".encode()).title == title
+
+
+def test_front_matter_need_not_be_valid_yaml():
+    parsed = parse("a.md", b"---\ntitle: Offer\nnote: a: b\n---\nbody")
+    assert (parsed.title, parsed.text) == ("Offer", "note: a: b\n\nbody")
 
 
 def test_file_with_only_front_matter_is_indexed_if_more_than_the_title_is_left():
@@ -205,7 +225,18 @@ def test_file_with_only_front_matter_is_indexed_if_more_than_the_title_is_left()
     assert e.value.reason == "empty"
 
 
-@pytest.mark.parametrize("block", ["title: 2026", "title: [a, b]", "title: ''", "author: Ana"])
+@pytest.mark.parametrize(
+    "block",
+    [
+        "title:",
+        "title: ''",
+        "author: Ana",
+        "book:\n  title: Nested",
+        "title: >\n  Long\n  title",
+        "title: |-\n  Long",
+        "title: >+\n  Long",
+    ],
+)
 def test_front_matter_without_a_usable_title_stays_as_it_is(block):
     text = f"---\n{block}\n---\n# Heading\n"
     parsed = parse("a.md", text.encode())
@@ -215,15 +246,9 @@ def test_front_matter_without_a_usable_title_stays_as_it_is(block):
 @pytest.mark.parametrize(
     "text",
     [
-        "---\ntitle: a: b\n---\nbody",  # broken YAML
-        "---\ntitle: a\ntitle: b\n---\nbody",
-        "---\nname: &x a\ntitle: *x\n---\nbody",
-        '---\ntitle: "\\UFFFFFFFF"\n---\nbody',
         "---\ntitle: a\nbody",  # never closed
         "---\njust a sentence\n---\nbody",
         "---\n---\nbody",
-        "---\n" + "[" * 15_000 + "\n---\nbody",
-        "---\ntitle: a\nnotes: " + "x" * 30_000 + "\n---\nbody",
         "\n---\ntitle: a\n---\nbody",  # not at the very top
         "----\ntitle: a\n----\nbody",
     ],
