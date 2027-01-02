@@ -37,6 +37,8 @@ services:
       - "127.0.0.1:${KB_OS_PORT:-9200}:9200"
     volumes:
       - kb_os:/usr/share/opensearch/data
+      # The Polish dictionary that word forms need. Indexes that use it can't be opened without it.
+      - ./opensearch/hunspell:/usr/share/opensearch/config/hunspell:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
       interval: 10s
