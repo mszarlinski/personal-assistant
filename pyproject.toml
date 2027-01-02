@@ -10,6 +10,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "opensearch-py>=3.2.0",
     "psycopg[binary]>=3.3.11",
+    "pycryptodome>=4.8.1",  # pypdf needs it for AES, also in PDFs that open without a password
     "pyjwt>=2.15.1",
     "pypdf>=7.4.2",
     "python-docx>=1.2.0",

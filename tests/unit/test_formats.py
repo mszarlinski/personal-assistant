@@ -69,7 +69,7 @@ def test_pdf_pages_are_separated_by_a_blank_line():
     assert "turquoise" in first and "windmill" in second
 
 
-def protected(user_password, algorithm="RC4-128"):
+def protected(user_password, algorithm):
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(read("office-guide.pdf"))))
     writer.encrypt(user_password, "invented-owner", algorithm=algorithm)
     out = io.BytesIO()
@@ -77,20 +77,10 @@ def protected(user_password, algorithm="RC4-128"):
     return out.getvalue()
 
 
-def test_pdf_with_only_an_owner_password_is_read():
-    assert "turquoise" in parse("a.pdf", protected("")).text
-
-
-def test_pdf_that_needs_a_password_is_encrypted():
-    assert reason("a.pdf", protected("invented")) == "encrypted"
-
-
-def test_missing_package_for_a_pdf_without_a_password_is_not_called_encrypted(monkeypatch):
-    def extract_text(self):
-        raise formats.DependencyError("needs a package")
-
-    monkeypatch.setattr("pypdf.PageObject.extract_text", extract_text)
-    assert reason("a.pdf", read("office-guide.pdf")) == "unreadable"
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
+def test_only_a_pdf_that_needs_a_password_is_encrypted(algorithm):
+    assert "turquoise" in parse("a.pdf", protected("", algorithm)).text
+    assert reason("a.pdf", protected("invented", algorithm)) == "encrypted"
 
 
 def test_word_keeps_order_of_paragraphs_and_tables():
@@ -133,6 +123,16 @@ def test_word_form_fields_and_tracked_insertions_are_read():
     )
 
 
+@pytest.mark.parametrize("tag", ["fldSimple", "smartTag", "moveTo"])
+def test_word_text_inside_other_wrappers_is_read(tag):
+    document = docx.Document()
+    paragraph = document.add_paragraph("Umowa nr ")
+    run = "<w:r><w:t>UM/2026/17</w:t></w:r>"
+    paragraph._p.append(parse_xml(f"<w:{tag} {nsdecls('w')}>{run}</w:{tag}>"))
+    paragraph.add_run(" z dnia 31.01.2026")
+    assert docx_text(saved(document))[1] == "Umowa nr UM/2026/17 z dnia 31.01.2026"
+
+
 def test_word_table_with_merged_cells_line_breaks_and_a_table_inside():
     document = docx.Document()
     table = document.add_table(rows=4, cols=3)
@@ -166,6 +166,28 @@ def test_spreadsheet_values():
         "2026-01-31 14:30:00 | 08:15:00 | True",
         " | two lines |  | last",
     ]
+
+
+@pytest.mark.parametrize(
+    "value,number_format,shown",
+    [
+        (0.23, "0%", "23%"),
+        (1, "0%", "100%"),
+        (0.085, "0.00%", "8.50%"),
+        (0.125, "0%", "13%"),  # Excel rounds halves up
+        (-0.0825, "0.0%;[Red]-0.0%", "-8.3%"),
+        (0.0825, "0.00 %", "8.25%"),
+        (0.23, "0.00", "0.23"),
+        (23, r"0\%", "23"),  # only a percent sign after the number
+        (True, "0%", "True"),
+        ("text", "0%", "text"),
+        (1e300, "0%", "1" + "0" * 302 + "%"),
+    ],
+)
+def test_percentages_are_written_as_shown(value, number_format, shown):
+    book = workbook([value])
+    book.active["A1"].number_format = number_format
+    assert xlsx_text(saved(book)) == f"Sheet: Sheet\n{shown}"
 
 
 def test_spreadsheet_with_a_wrong_stored_size_is_read_completely():

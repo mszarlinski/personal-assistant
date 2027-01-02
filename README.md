@@ -290,7 +290,7 @@ curl -X DELETE "http://127.0.0.1:9200/top_queries-*"
 
 Then run `uv run kb init` and `uv run kb company apply`, restart the worker and the API, and rebuild the index if the update changed it.
 
-If an update changes how files are read, the worker reads every file once more by itself. Files that were skipped because their type wasn't supported are then read too. Search finds the earlier text until a file's turn comes.
+If an update changes how files are read, the worker reads every file once more by itself. Files that were skipped because their type wasn't supported are then read too. Until a file's turn comes, search finds its earlier text. New and edited files wait their turn meanwhile, so with many files they can take longer than usual to appear.
 
 ## Development
 

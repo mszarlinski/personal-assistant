@@ -6,7 +6,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import PurePath
 
-from kb.access.paths import ConfigError, load_yaml
+import yaml
+
 from kb.connectors.base import MAX_BYTES
 from kb.ingest.formats import Skip, docx_text, pdf_text, xlsx_text
 
@@ -94,21 +95,30 @@ def _clean(text: str) -> str:
 
 
 def _front_matter(text: str) -> tuple[str, str]:
-    """The title in the YAML block at the top, if any, and the text without the block.
+    """The title in the YAML block at the top, and the text without it and the two lines.
 
-    A block that isn't valid YAML with keys and values is ordinary text between two lines.
+    The other fields stay in the text. Without a usable title, nothing is changed.
     """
     block = FRONT_MATTER.match(text)
     if not block or len(block[1]) > MAX_FRONT_MATTER:
         return "", text
     try:
-        fields = load_yaml(block[1])
-    except ConfigError:
+        fields = yaml.compose(block[1], Loader=yaml.SafeLoader)
+    except Exception:  # noqa: BLE001  # not valid YAML, so ordinary text between two lines
         return "", text
-    if not isinstance(fields, dict):
+    if not isinstance(fields, yaml.MappingNode):
         return "", text
-    title = fields.get("title")
-    return " ".join(title.split()) if isinstance(title, str) else "", text[block.end() :]
+    titles = [(key, value) for key, value in fields.value if key.value == "title"]
+    if len(titles) != 1:
+        return "", text
+    key, value = titles[0]
+    start, end = key.start_mark.index, value.end_mark.index
+    # An alias (*name) leads to a value elsewhere in the block, maybe before the key.
+    if value.tag != "tag:yaml.org,2002:str" or not value.value.strip() or end < start:
+        return "", text
+    others = (block[1][:start] + block[1][end:]).strip()
+    body = text[block.end() :]
+    return " ".join(value.value.split()), f"{others}\n\n{body}" if others else body
 
 
 def markdown_title(text: str) -> str:

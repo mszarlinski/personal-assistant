@@ -5,10 +5,11 @@ damaged one. Messages of those errors can quote the file, so they must never be 
 """
 
 import logging
+import re
 import sys
-import warnings
 from contextlib import closing
 from datetime import date, datetime, time
+from decimal import ROUND_HALF_UP, Context, Decimal
 from io import BytesIO
 from types import SimpleNamespace
 from zipfile import ZipFile
@@ -19,12 +20,18 @@ from docx.oxml.xmlchemy import BaseOxmlElement
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from openpyxl import load_workbook
+from openpyxl.cell.read_only import EmptyCell, ReadOnlyCell
 from pypdf import PdfReader
-from pypdf.errors import DependencyError, FileNotDecryptedError
+from pypdf.errors import FileNotDecryptedError
 
 MAX_TEXT = 5_000_000  # characters; files with more are skipped
 MAX_UNZIPPED = 100 * 1024 * 1024  # Word and Excel files are ZIP files, which can expand enormously
 MAX_ROWS = 1_048_576  # the most that Excel allows in a sheet
+
+# The end of a number format such as 0.00%, with its decimals. A percent sign after a backslash is
+# only text. The digits of a percentage are never limited, as Excel's largest number has 309.
+PERCENT = re.compile(r"(?:\.([0#?]+))?[^0#?.]*(?<!\\)%$")
+ALL_DIGITS = Context(prec=400, rounding=ROUND_HALF_UP)
 
 
 class Skip(Exception):
@@ -51,11 +58,9 @@ def _silence_libraries() -> None:
 
     for name, module in list(sys.modules.items()):
         if name.startswith("openpyxl."):
-            if getattr(module, "warn", None) is warnings.warn:
-                module.warn = ignore
-            if getattr(module, "warnings", None) is warnings:
+            vars(module).update(warn=ignore, print=ignore)
+            if hasattr(module, "warnings"):
                 module.warnings = SimpleNamespace(warn=ignore)
-            module.print = ignore  # hides the built-in function from this module only
 
 
 _silence_libraries()
@@ -73,10 +78,6 @@ def pdf_text(data: bytes) -> str:
                 raise Skip("too_large")
     except FileNotDecryptedError:
         raise Skip("encrypted") from None
-    except DependencyError:  # AES needs a package that isn't installed; so do rare compressions
-        if b"/Encrypt" in data:
-            raise Skip("encrypted") from None
-        raise
     return "\n\n".join(page for page in pages if page)
 
 
@@ -104,12 +105,13 @@ def docx_text(data: bytes) -> tuple[str, str]:
     return title, text
 
 
-def _unwrap(body: BaseOxmlElement) -> None:
-    """Put form fields (w:sdt) and tracked insertions (w:ins) in line with the rest of the text.
+# Form fields, document fields, smart tags, and text that was inserted or moved with changes tracked.
+WRAPPERS = [qn(f"w:{name}") for name in ("sdt", "fldSimple", "smartTag", "ins", "moveTo")]
 
-    python-docx leaves out everything inside them.
-    """
-    for wrapper in list(body.iter(qn("w:sdt"), qn("w:ins"))):
+
+def _unwrap(body: BaseOxmlElement) -> None:
+    """Put the content of wrappers in line with the rest: python-docx leaves it out otherwise."""
+    for wrapper in list(body.iter(*WRAPPERS)):
         content = wrapper.find(qn("w:sdtContent")) if wrapper.tag == qn("w:sdt") else wrapper
         for child in list(content) if content is not None else []:
             wrapper.addprevious(child)
@@ -142,12 +144,12 @@ def xlsx_text(data: bytes) -> str:
         for sheet in book.worksheets:
             sheet.reset_dimensions()  # the size stored in the file can be wrong, or far too big
             lines = []
-            for number, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+            for number, row in enumerate(sheet.iter_rows(), start=1):
                 if number > MAX_ROWS:
                     raise Skip("unreadable")
                 cells = []
-                for value in row:
-                    cells.append(_value_text(value))
+                for cell in row:
+                    cells.append(_value_text(cell))
                     size += len(cells[-1])
                     if size > MAX_TEXT:  # checked here, as many cells can share one long text
                         raise Skip("too_large")
@@ -159,13 +161,18 @@ def xlsx_text(data: bytes) -> str:
     return "\n\n".join(sheets)
 
 
-def _value_text(value: object) -> str:
+def _value_text(cell: ReadOnlyCell | EmptyCell) -> str:
+    value = cell.value
     if value is None:
         return ""
     if isinstance(value, datetime):
         return value.date().isoformat() if value.time() == time() else value.isoformat(" ")
     if isinstance(value, date | time):
         return value.isoformat()
+    if type(value) in (int, float) and (percent := PERCENT.search(cell.number_format)):
+        decimals = Decimal(1).scaleb(-len(percent[1] or ""))
+        shown = Decimal(str(value)).scaleb(2, ALL_DIGITS).quantize(decimals, context=ALL_DIGITS)
+        return f"{shown:f}%"
     if isinstance(value, float):  # as Excel does: no ".0", and at most 15 digits
         return str(int(value)) if value.is_integer() else format(value, ".15g")
     return _one_line(str(value))
