@@ -102,3 +102,55 @@ def test_a_word_typed_without_accents_finds_at_least_the_same_form(world):
     add("base form", "To jest umowa.")
     assert found("umowe") == ["same form"]
     assert set(found("umowa")) == {"same form", "base form"}
+
+
+# Amounts
+
+
+@pytest.mark.parametrize(
+    "amounts",
+    [
+        ["298,08", "298.08"],
+        ["1 234,56", "1\u00a0234,56", "1\u202f234,56", "1234,56", "1,234.56", "1234.56"],
+        ["12 345 678,90", "12,345,678.90", "12345678.90"],
+    ],
+    ids=lambda amounts: amounts[0],
+)
+def test_an_amount_matches_however_it_is_written(world, amounts):
+    add, found = world
+    for amount in amounts:
+        add(f"text {amount!a}", f"Do zapłaty: {amount} zł.")
+        add(f"Kwota {amount}", "Nothing else.")
+    for amount in amounts:
+        assert len(found(amount)) == 2 * len(amounts), amount
+
+
+def test_a_quantity_before_a_price_hides_neither(world):
+    """In a row of an invoice, `2 180,00` can be two numbers or one."""
+    add, found = world
+    add("row", "Gaśnica 2 180,00 360,00")
+    for amount in ("180,00", "180.00", "360.00", "2180.00"):
+        assert found(amount) == ["row"], amount
+
+
+def test_amounts_of_an_invoice_in_a_pdf(world):
+    add, found = world
+    add("invoice", *chunk(parse("faktura.pdf", (DATA / "faktura.pdf").read_bytes()).text))
+    for amount in ("298.08", "298,08", "242.34", "82.34", "160.00"):
+        assert found(amount) == ["invoice"], amount
+
+
+def test_other_numbers_stay_as_they_are(os_client, settings):
+    text = "31.01.2026 1.12.34 1,5 2,125 10,20,30 1.234 2026 12:30 12.50"
+    for analyzer in ("folded", "forms", "folded_query", "forms_query"):
+        words = [word for [word] in analyze(os_client, settings, text, analyzer)]
+        assert " ".join(words).replace("12 30", "12:30") == text
+
+
+def test_dates_and_versions_are_found_as_written(world):
+    add, found = world
+    add("date", "Termin: 31.01.2026.")
+    add("version", "Wersja 1.12.34, nie 1.12.")
+    assert found("31.01.2026") == ["date"]
+    assert found("1.12.34") == ["version"]
+    assert found("01.2026") == found("12.34") == []

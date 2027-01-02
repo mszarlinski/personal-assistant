@@ -22,12 +22,12 @@ TIMEOUT = 120
 # Raise this when a change to INDEX_BODY, or to what is written to the index, needs an index built
 # afresh. The worker then rebuilds it at its next start. Indexes from before there were versions have
 # none.
-INDEX_VERSION = 3
+INDEX_VERSION = 4
 
 # Accents can be stored as separate characters, as in many macOS file names.
 FOLDED = {
     "type": "custom",
-    "char_filter": ["accents"],
+    "char_filter": ["thousands", "decimal_comma", "accents"],
     "tokenizer": "standard",
     "filter": ["lowercase", "asciifolding"],
 }
@@ -36,6 +36,7 @@ FOLDED = {
 # (NFC), so accents are dropped after it.
 FORMS = {
     "type": "custom",
+    "char_filter": ["thousands", "decimal_comma"],
     "tokenizer": "standard",
     "filter": ["lowercase", "polish", "kstem", "asciifolding", "once"],
 }
@@ -47,11 +48,24 @@ INDEX_BODY = {
         "number_of_replicas": 0,
         "analysis": {
             "char_filter": {
+                # Amounts, which have exactly two decimals, are indexed as 1234.56 in any notation.
+                # `2 180,00` can also be a quantity and a price, so what was written stays as well.
+                "thousands": {
+                    "type": "pattern_replace",
+                    "pattern": "(?<!\\d)(?<!\\d[.,])(\\d{1,3})([ ,\\u00a0\\u2009\\u202f])(\\d{3})"
+                    "(?:\\2(\\d{3}))?[.,](\\d{2})(?![.,]?\\d)",
+                    "replacement": "$1$3$4.$5 $0",
+                },
+                "decimal_comma": {
+                    "type": "pattern_replace",
+                    "pattern": "(?<!\\d)(?<!\\d[.,])(\\d+),(\\d{2})(?![.,]?\\d)",
+                    "replacement": "$1.$2",
+                },
                 "accents": {
                     "type": "pattern_replace",
                     "pattern": "[\\u0300-\\u036f]",
                     "replacement": "",
-                }
+                },
             },
             "analyzer": {
                 "folded": FOLDED,
