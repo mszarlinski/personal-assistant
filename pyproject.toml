@@ -7,9 +7,12 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.170.8",
     "httpx>=0.29.0",
+    "openpyxl>=3.1.5",
     "opensearch-py>=3.2.0",
     "psycopg[binary]>=3.3.11",
     "pyjwt>=2.15.1",
+    "pypdf>=7.4.2",
+    "python-docx>=1.2.0",
     "pyyaml>=6.0.5",
     "typer>=0.35.0",
     "uvicorn>=0.58.0",

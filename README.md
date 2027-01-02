@@ -5,7 +5,7 @@ Search for a company's files that respects who may see what. It reads local fold
 - **Permissions:** people only find files in folders their groups may see. A folder nobody is given is visible to nobody.
 - **Private files:** you list files and folders that must never be read or shown. Private always wins.
 - **Languages:** documents and searches work in English and Polish, with or without accents. Word forms don't match yet: a search for `invoice` doesn't find `invoices`.
-- **File types:** Markdown and plain text, up to 10 MB each. Other types are skipped for now.
+- **File types:** PDF, Word (`.docx`), Excel (`.xlsx`), Markdown and plain text, up to 10 MB each. Other types are skipped for now, and so are scanned PDFs, because they hold pictures of text.
 
 This is the first of several steps. The [design](docs/superpowers/specs/2026-12-30-knowledge-search-platform-design.md) describes the rest, and the [backlog](docs/backlog.md) collects later ideas.
 
@@ -67,7 +67,7 @@ stateDiagram-v2
 These are the states that `kb status` counts. A document in any state becomes `purged` when its file is deleted or made private.
 
 1. **Found.** Every 10 seconds the worker lists your folders, without opening any file. Files that match a private rule are left out at this point. A new file is stored as `pending`, with its path and the groups that may see it.
-2. **Read.** The worker checks the private rules again, opens the file and splits its text into passages of up to 1,200 characters. It checks the rules once more before storing them. The document is now `indexed`. A file of an unsupported type, or one that is too large, empty or not text, is `skipped`. One that can't be read after several attempts is `failed`.
+2. **Read.** The worker checks the private rules again, opens the file and splits its text into passages of up to 1,200 characters. It checks the rules once more before storing them. The document is now `indexed`. A file that can't be used, for example because it is a scanned PDF or needs a password, is `skipped`; one of an unsupported type isn't even opened. One that can't be read after several attempts is `failed`.
 3. **Made searchable.** The passages are copied to the search index, usually within seconds.
 4. **Searched.** The index suggests matches. Postgres then checks that the document still exists, isn't private and may be seen by this person, and supplies the text that is shown.
 5. **Edited.** The next scan notices the change and the file is read again. Until then, search finds the earlier version.
@@ -245,7 +245,7 @@ Under `access` in `company.yaml`, name real folders, not links to them: `kb comp
 
 - `pending`: found, not read yet.
 - `indexed`: read. It can be searched a moment later.
-- `skipped`: an unsupported type, too large, empty or not text.
+- `skipped`: an unsupported type, too large, empty, not text, a PDF without text such as a scan, protected with a password, or damaged.
 - `failed`: couldn't be read after several attempts.
 - `purged`: removed or private. Only an ID without a name or text is left.
 
@@ -289,6 +289,8 @@ curl -X DELETE "http://127.0.0.1:9200/top_queries-*"
 ```
 
 Then run `uv run kb init` and `uv run kb company apply`, restart the worker and the API, and rebuild the index if the update changed it.
+
+If an update changes how files are read, the worker reads every file once more by itself. Files that were skipped because their type wasn't supported are then read too. Search finds the earlier text until a file's turn comes.
 
 ## Development
 
