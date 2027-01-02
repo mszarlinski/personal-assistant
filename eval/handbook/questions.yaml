@@ -1,0 +1,877 @@
+# Questions of the evaluation and the documents that answer them, checked by reading them.
+# tune: for trying changes out; check: for confirming them, never for choosing. `kb eval` reads this file.
+
+- id: piaa
+  language: en
+  user: bruno
+  question: PIAA
+  relevant:
+    - downloaded/people-group/contracts-probation-periods.md
+  forbidden: []
+  kind: exact
+  split: tune
+  note: an abbreviation that stands in an eleven-word title
+
+- id: probation-period
+  language: en
+  user: bruno
+  question: probation period
+  relevant:
+    - downloaded/people-group/contracts-probation-periods.md
+  forbidden: []
+  kind: exact
+  split: check
+  note: "weak case of step 1: a match in a title of over ten words against short mentions in other bodies"
+
+- id: budget-invoice
+  language: en
+  user: bruno
+  question: budget invoice
+  relevant:
+    - downloaded/business-technology/enterprise-applications/guides/coupa-guide/_index.md
+    - downloaded/business-technology/enterprise-applications/guides/zip-guide/_index.md
+  forbidden: []
+  kind: exact
+  split: tune
+  note: "weak case of step 1: two common words. Wanted: where to get the access to approve budgets and invoices"
+
+- id: missing-receipt
+  language: en
+  user: bruno
+  question: Missing Receipt Affidavit
+  relevant:
+    - downloaded/finance/expenses.md
+  forbidden:
+    - downloaded/finance/accounts-payable/corp-credit-cards.md
+  kind: exact
+  split: check
+
+- id: nordlayer-settings
+  language: en
+  user: celina
+  question: nordlayer settings set
+  relevant:
+    - downloaded/security/corporate/systems/vpn/troubleshooting/_index.md
+    - downloaded/security/corporate/systems/vpn/setup/_index.md
+  forbidden: []
+  kind: exact
+  split: tune
+  note: a command
+
+- id: ending-headcount
+  language: en
+  user: bruno
+  question: ending headcount
+  relevant: []
+  forbidden:
+    - downloaded/finance/financial-planning-and-analysis/headcount-metrics-and-processes.md
+  kind: exact
+  split: check
+
+- id: compa-ratio
+  language: en
+  user: celina
+  question: what is compa-ratio
+  relevant:
+    - downloaded/total-rewards/compensation/_index.md
+  forbidden: []
+  kind: exact
+  split: tune
+
+- id: volunteered-days
+  language: en
+  user: bruno
+  question: paid days off for volunteers
+  relevant:
+    - downloaded/people-group/time-off-and-absence/time-off-types.md
+  forbidden: []
+  kind: forms
+  split: check
+  note: the page says volunteer and volunteering
+
+- id: referring-friends
+  language: en
+  user: ana
+  question: steps for refering a freind to an open role
+  relevant:
+    - downloaded/hiring/referral-process.md
+  forbidden: []
+  kind: forms
+  split: tune
+  note: two typing mistakes; the page says referral and refer
+
+- id: sharing-calendars
+  language: en
+  user: celina
+  question: sharing calendars with an assistant
+  relevant:
+    - downloaded/security/corporate/systems/google/calendar/delegation/_index.md
+  forbidden: []
+  kind: forms
+  split: check
+  note: the page says share and calendar
+
+- id: stolen-cards
+  language: en
+  user: ana
+  question: reporting stolen purchasing cards
+  relevant:
+    - downloaded/finance/accounts-payable/corp-credit-cards.md
+  forbidden: []
+  kind: forms
+  split: tune
+  note: the page says card and reported
+
+- id: infringing-trademarks
+  language: en
+  user: bruno
+  question: someone is infringing our trademark
+  relevant:
+    - downloaded/legal/trademarks-at-gitlab.md
+  forbidden: []
+  kind: forms
+  split: check
+  note: the page says infringement and trademarks
+
+- id: patching-linux
+  language: en
+  user: celina
+  question: how quickly must linux laptops be patched
+  relevant:
+    - downloaded/security/corporate/systems/linux/_index.md
+  forbidden: []
+  kind: forms
+  split: tune
+  note: the page says patches
+
+- id: grandmother-died
+  language: en
+  user: bruno
+  question: "my grandma died, do I have to prove it to get time off?"
+  relevant:
+    - downloaded/people-group/time-off-and-absence/time-off-types.md
+  forbidden: []
+  kind: paraphrase
+  split: tune
+  note: a whole sentence
+
+- id: border-password
+  language: en
+  user: ana
+  question: officer at the airport wants me to unlock my work computer
+  relevant:
+    - downloaded/finance/travel/_index.md
+  forbidden: []
+  kind: paraphrase
+  split: check
+
+- id: second-job
+  language: en
+  user: celina
+  question: can I have a second job in the evenings
+  relevant:
+    - downloaded/people-group/contracts-probation-periods.md
+  forbidden: []
+  kind: paraphrase
+  split: tune
+
+- id: clicked-bad-link
+  language: en
+  user: bruno
+  question: "I think I opened a link in a fake email, who do I tell"
+  relevant:
+    - downloaded/security/security-assurance/governance/phishing.md
+    - downloaded/security/security-operations/sirt/engaging-security-on-call.md
+  forbidden: []
+  kind: paraphrase
+  split: check
+  note: a whole sentence
+
+- id: easing-back-after-baby
+  language: en
+  user: ana
+  question: working half time for the first weeks after having a baby
+  relevant:
+    - downloaded/people-group/time-off-and-absence/leave-types.md
+    - downloaded/total-rewards/benefits/general-and-entity-benefits/_index.md
+  forbidden: []
+  kind: paraphrase
+  split: tune
+
+- id: visa-refused
+  language: en
+  user: celina
+  question: "embassy turned me down, will the company pay if I apply again"
+  relevant:
+    - downloaded/people-group/visas.md
+  forbidden: []
+  kind: paraphrase
+  split: check
+
+- id: pay-rise-pot
+  language: en
+  user: bruno
+  question: how much money is set aside for pay rises this year
+  relevant: []
+  forbidden:
+    - downloaded/total-rewards/compensation/compensation-review-cycle/_index.md
+    - polish/kadry/wynagrodzenia-2026.md
+  kind: paraphrase
+  split: tune
+  note: "answered in both languages, but not for this user"
+
+- id: lunch-in-factory
+  language: en
+  user: bruno
+  question: price of a meal in the staff canteen
+  relevant:
+    - polish/nowy-pracownik.md
+  forbidden: []
+  kind: cross-language
+  split: check
+
+- id: shower-for-cyclists
+  language: en
+  user: celina
+  question: shower for people who cycle to the factory
+  relevant:
+    - polish/parking.md
+  forbidden: []
+  kind: cross-language
+  split: tune
+
+- id: ear-protection
+  language: en
+  user: bruno
+  question: where are the earplugs for the press area
+  relevant:
+    - polish/bhp-hala.md
+  forbidden: []
+  kind: cross-language
+  split: check
+
+- id: factory-first-aider
+  language: en
+  user: ana
+  question: who is the first aider
+  relevant:
+    - polish/wypadek-przy-pracy.md
+  forbidden: []
+  kind: cross-language
+  split: tune
+
+- id: stop-shipping
+  language: en
+  user: ana
+  question: "when do we stop shipping to a customer who hasn't paid"
+  relevant:
+    - polish/finanse/windykacja.md
+  forbidden: []
+  kind: cross-language
+  split: check
+
+- id: buying-a-company
+  language: en
+  user: celina
+  question: which fastener factory are we going to buy
+  relevant: []
+  forbidden:
+    - polish/zarzad/przejecie-zatrzaskowa.md
+  kind: cross-language
+  split: tune
+  note: "private: nobody may find it"
+
+- id: lost-entry-badge
+  language: en
+  user: celina
+  question: lost entry badge replacement cost
+  relevant:
+    - polish/nowy-pracownik.md
+  forbidden: []
+  kind: cross-language
+  split: check
+
+- id: bike-scheme-uk
+  language: en
+  user: bruno
+  question: bike to work UK maximum amount
+  relevant:
+    - downloaded/total-rewards/benefits/general-and-entity-benefits/ltd-benefits-uk.md
+  forbidden: []
+  kind: near-duplicate
+  split: tune
+  note: Ireland and the Netherlands have similar schemes with other amounts
+
+- id: disconnect-ireland
+  language: en
+  user: celina
+  question: right to disconnect policy for Ireland
+  relevant:
+    - downloaded/people-policies/ireland-ltd/right-to-disconnect-policy.md
+  forbidden: []
+  kind: near-duplicate
+  split: check
+  note: the French charter has nearly the same text
+
+- id: annual-leave-nz
+  language: en
+  user: ana
+  question: does annual leave expire in New Zealand
+  relevant:
+    - downloaded/total-rewards/benefits/general-and-entity-benefits/pty-benefits-new-zealand.md
+  forbidden: []
+  kind: near-duplicate
+  split: tune
+  note: the Australian page is built the same way
+
+- id: reissue-virtual-card
+  language: en
+  user: ana
+  question: AP steps to reissue an expired virtual card
+  relevant:
+    - downloaded/finance/accounts-payable/coupa-virtual-card-guide-for-accounts-payable.md
+  forbidden: []
+  kind: near-duplicate
+  split: check
+  note: the guide for end users only says whom to ask
+
+- id: vendor-payment-terms
+  language: en
+  user: bruno
+  question: "current vendor terms: are the 60 days counted from invoice date or receipt"
+  relevant:
+    - downloaded/finance/procurement/vendor-guidelines/vendor-agreement.md
+    - downloaded/finance/procurement/vendor-guidelines/po-terms.md
+  forbidden: []
+  kind: stale
+  split: check
+  note: the legacy terms say invoice date
+
+- id: beta-feature-fees
+  language: en
+  user: celina
+  question: can customers be charged for using a beta feature
+  relevant:
+    - downloaded/legal/testing-agreement.md
+  forbidden: []
+  kind: stale
+  split: tune
+  note: "only the current agreement mentions fees during the test; versions 4 and 5 don't"
+
+- id: ai-legal-costs
+  language: en
+  user: bruno
+  question: "Duo terms in force: who pays the lawyers if generated code infringes someone's rights"
+  relevant:
+    - downloaded/legal/ai-functionality-terms.md
+  forbidden: []
+  kind: stale
+  split: check
+  note: versions 1 and 4 are deprecated
+
+- id: button-factory-leave
+  language: en
+  user: ana
+  question: how far ahead do I request holiday in Kadromat
+  relevant:
+    - polish/urlopy-2026.md
+  forbidden: []
+  kind: stale
+  split: tune
+  note: also crosses languages; the 2024 rules say 21 days on paper
+
+- id: dog-in-office
+  language: en
+  user: bruno
+  question: can I bring my dog to the office
+  relevant: []
+  forbidden: []
+  kind: none
+  split: tune
+
+- id: book-meeting-room
+  language: en
+  user: ana
+  question: how do I book a meeting room
+  relevant: []
+  forbidden: []
+  kind: none
+  split: check
+
+- id: christmas-party
+  language: en
+  user: celina
+  question: date of the christmas party
+  relevant: []
+  forbidden: []
+  kind: none
+  split: tune
+
+- id: insurance-portugal
+  language: en
+  user: bruno
+  question: private health insurance for employees in Portugal
+  relevant: []
+  forbidden: []
+  kind: none
+  split: check
+  note: many other countries have such a page
+
+- id: assembly-point
+  language: en
+  user: celina
+  question: fire drill assembly point
+  relevant: []
+  forbidden: []
+  kind: none
+  split: tune
+
+- id: formularz-potrzebuje
+  language: pl
+  user: bruno
+  question: formularz Potrzebuję
+  relevant:
+    - polish/zakupy.md
+  forbidden: []
+  kind: exact
+  split: check
+
+- id: dzial-kabelkow
+  language: pl
+  user: celina
+  question: Dział Kabelków
+  relevant:
+    - polish/sprzet-komputerowy.md
+  forbidden: []
+  kind: exact
+  split: tune
+  note: a name; the instructions of the personnel department only mention it
+
+- id: projekt-naparstek
+  language: pl
+  user: ana
+  question: Projekt Naparstek
+  relevant: []
+  forbidden:
+    - polish/zarzad/przejecie-zatrzaskowa.md
+  kind: exact
+  split: check
+  note: "private: nobody may find it"
+
+- id: zwrot-guzikow
+  language: pl
+  user: bruno
+  question: zwrot guzików
+  relevant:
+    - polish/reklamacje-klientow.md
+  forbidden: []
+  kind: exact
+  split: tune
+  note: "weak case of step 1: a match in a title of over ten words against short mentions in other bodies"
+
+- id: adres-polecen
+  language: pl
+  user: celina
+  question: polecam@pstryk.example
+  relevant:
+    - polish/polecenia-pracownikow.md
+  forbidden: []
+  kind: exact
+  split: check
+  note: an address
+
+- id: limit-kupiecki
+  language: pl
+  user: ana
+  question: limit kupiecki
+  relevant:
+    - polish/finanse/windykacja.md
+  forbidden: []
+  kind: exact
+  split: tune
+
+- id: obiegowka
+  language: pl
+  user: bruno
+  question: obiegówka
+  relevant: []
+  forbidden:
+    - polish/kadry/rozstanie-z-pracownikiem.md
+  kind: exact
+  split: check
+  note: the document has another form of the word
+
+- id: podpisywanie-umow
+  language: pl
+  user: bruno
+  question: podpisywanie umów z dostawcą
+  relevant:
+    - polish/umowy-z-dostawcami.md
+  forbidden: []
+  kind: forms
+  split: tune
+  note: "document: podpisuje, umowy, dostawcami"
+
+- id: faktura-bez-numeru
+  language: pl
+  user: ana
+  question: co zrobić z fakturą bez numeru zamówienia
+  relevant:
+    - polish/finanse/faktury-kosztowe.md
+  forbidden: []
+  kind: forms
+  split: check
+  note: "document: faktury, numer"
+
+- id: studia-podyplomowe
+  language: pl
+  user: celina
+  question: dofinansowanie studiów podyplomowych
+  relevant:
+    - polish/szkolenia.md
+  forbidden: []
+  kind: forms
+  split: tune
+  note: "document: studia podyplomowe"
+
+- id: ladowarka-auto
+  language: pl
+  user: bruno
+  question: ladowarka do auta elektrycznego
+  relevant:
+    - polish/parking.md
+  forbidden: []
+  kind: forms
+  split: check
+  note: "no accents; document: ładowarki, auta elektryczne"
+
+- id: buty-ochronne
+  language: pl
+  user: ana
+  question: w jakich butach można wejść na halę
+  relevant:
+    - polish/bhp-hala.md
+  forbidden: []
+  kind: forms
+  split: tune
+  note: "document: buty, hali"
+
+- id: wypozyczenie-krzesla
+  language: pl
+  user: celina
+  question: wypożyczenie krzeseł do domu
+  relevant:
+    - polish/praca-zdalna.md
+  forbidden: []
+  kind: forms
+  split: check
+  note: "document: krzesło, wypożyczyć"
+
+- id: zgubilem-przepustke
+  language: pl
+  user: bruno
+  question: zgubilem przepustke
+  relevant:
+    - polish/nowy-pracownik.md
+  forbidden: []
+  kind: forms
+  split: tune
+  note: "no accents; document: zgubiona przepustka"
+
+- id: apteczka
+  language: pl
+  user: ana
+  question: gdzie znajdę apteczkę
+  relevant:
+    - polish/wypadek-przy-pracy.md
+  forbidden: []
+  kind: forms
+  split: check
+  note: "document: apteczki"
+
+- id: herbata-na-komputerze
+  language: pl
+  user: bruno
+  question: wylałam herbatę na klawiaturę i ekran zgasł
+  relevant:
+    - polish/sprzet-komputerowy.md
+  forbidden: []
+  kind: paraphrase
+  split: check
+  note: a whole sentence
+
+- id: przerwa-obiadowa
+  language: pl
+  user: ana
+  question: gdzie i o której można zjeść coś ciepłego w fabryce
+  relevant:
+    - polish/nowy-pracownik.md
+  forbidden: []
+  kind: paraphrase
+  split: tune
+
+- id: wino-od-dostawcy
+  language: pl
+  user: celina
+  question: "dostawca przysłał mi drogie wino, mogę je zatrzymać?"
+  relevant:
+    - polish/zakupy.md
+    - downloaded/legal/policies/gifts-contributions.md
+    - downloaded/legal/anti-corruption-policy.md
+  forbidden: []
+  kind: paraphrase
+  split: check
+  note: the handbook answers it too
+
+- id: nowy-rachunek-bankowy
+  language: pl
+  user: ana
+  question: "kontrahent prosi mailem, żeby płacić mu na inny rachunek"
+  relevant:
+    - polish/finanse/faktury-kosztowe.md
+  forbidden: []
+  kind: paraphrase
+  split: tune
+
+- id: klient-wyzywa
+  language: pl
+  user: bruno
+  question: "klient mnie wyzywa, czy mogę się rozłączyć"
+  relevant:
+    - polish/reklamacje-klientow.md
+  forbidden: []
+  kind: paraphrase
+  split: check
+
+- id: kolega-do-magazynu
+  language: pl
+  user: celina
+  question: "ile dostanę, jeśli mój kumpel zacznie u nas robić jako magazynier"
+  relevant:
+    - polish/polecenia-pracownikow.md
+  forbidden: []
+  kind: paraphrase
+  split: tune
+  note: everyday wording
+
+- id: zarobki-przy-prasie
+  language: pl
+  user: bruno
+  question: ile się zarabia przy prasach
+  relevant: []
+  forbidden:
+    - polish/kadry/wynagrodzenia-2026.md
+  kind: paraphrase
+  split: check
+  note: "private: nobody may find it"
+
+- id: pendrive-mac
+  language: pl
+  user: bruno
+  question: jak zaszyfrować pendrive na macu
+  relevant:
+    - downloaded/security/corporate/support/usb-encryption/_index.md
+  forbidden: []
+  kind: cross-language
+  split: tune
+
+- id: okulary-niemcy
+  language: pl
+  user: celina
+  question: zwrot za okulary do komputera w Niemczech
+  relevant:
+    - downloaded/entity/gmbh-germany.md
+  forbidden: []
+  kind: cross-language
+  split: check
+  note: other countries have similar rules
+
+- id: prawa-autorskie
+  language: pl
+  user: ana
+  question: "ktos skopiowal moj kod na gitlab.com, jak zglosic naruszenie praw autorskich"
+  relevant:
+    - downloaded/legal/dmca.md
+  forbidden: []
+  kind: cross-language
+  split: tune
+  note: no accents
+
+- id: dlugosc-hasla
+  language: pl
+  user: bruno
+  question: minimalna długość hasła
+  relevant:
+    - downloaded/security/policies_and_standards/password-standard.md
+  forbidden: []
+  kind: cross-language
+  split: check
+
+- id: darmowa-terapia
+  language: pl
+  user: ana
+  question: darmowe wizyty u psychologa
+  relevant:
+    - downloaded/total-rewards/benefits/modern-health.md
+    - downloaded/total-rewards/benefits/general-and-entity-benefits/_index.md
+    - downloaded/total-rewards/benefits/general-and-entity-benefits/inc-benefits-us/_index.md
+  forbidden: []
+  kind: cross-language
+  split: tune
+  note: the page for the United States adds three sessions of its own
+
+- id: akcje-ze-znizka
+  language: pl
+  user: celina
+  question: zakup akcji firmy ze zniżką
+  relevant:
+    - downloaded/total-rewards/stock-options.md
+  forbidden: []
+  kind: cross-language
+  split: check
+
+- id: laptop-do-iranu
+  language: pl
+  user: bruno
+  question: czy mogę zabrać służbowego laptopa do Iranu
+  relevant:
+    - downloaded/finance/travel/_index.md
+    - downloaded/people-group/relocation.md
+    - downloaded/security/policies_and_standards/physical-security-standard-for-company-assets.md
+  forbidden: []
+  kind: cross-language
+  split: tune
+
+- id: haslo-petelkowo
+  language: pl
+  user: ana
+  question: haslo dla gosci petelkowo
+  relevant:
+    - polish/siec-petelkowo.md
+  forbidden: []
+  kind: near-duplicate
+  split: check
+  note: no accents; three offices have the same guide
+
+- id: wifi-nitkowo
+  language: pl
+  user: bruno
+  question: "pod jaki numer dzwonić, gdy w Nitkowie nie działa wifi"
+  relevant:
+    - polish/siec-nitkowo.md
+  forbidden: []
+  kind: near-duplicate
+  split: tune
+  note: three offices have the same guide
+
+- id: zasieg-guzikowo
+  language: pl
+  user: celina
+  question: słaby internet w piwnicy w Guzikowie
+  relevant:
+    - polish/siec-guzikowo.md
+  forbidden: []
+  kind: near-duplicate
+  split: check
+  note: three offices have the same guide
+
+- id: odlaczenie-francja
+  language: pl
+  user: bruno
+  question: prawo do bycia offline we Francji
+  relevant:
+    - downloaded/people-policies/france-sas/right-to-disconnect-charter.md
+  forbidden: []
+  kind: near-duplicate
+  split: tune
+  note: also crosses languages; the Irish policy has nearly the same text
+
+- id: zalegly-urlop
+  language: pl
+  user: celina
+  question: do kiedy wykorzystać zaległy urlop
+  relevant:
+    - polish/urlopy-2026.md
+  forbidden: []
+  kind: stale
+  split: tune
+  note: the 2024 rules say 31 March
+
+- id: stawka-za-kilometr
+  language: pl
+  user: bruno
+  question: stawka za kilometr wlasnym autem
+  relevant:
+    - polish/podroze-sluzbowe-2026.md
+  forbidden: []
+  kind: stale
+  split: check
+  note: no accents; the 2023 rules give another rate
+
+- id: oryginaly-paragonow
+  language: pl
+  user: ana
+  question: czy przy delegacji muszę oddać oryginalne paragony
+  relevant:
+    - polish/podroze-sluzbowe-2026.md
+  forbidden: []
+  kind: stale
+  split: tune
+  note: the 2023 rules ask for originals
+
+- id: wolne-na-przeprowadzke
+  language: pl
+  user: bruno
+  question: dzień wolny na przeprowadzkę
+  relevant:
+    - polish/urlopy-2026.md
+  forbidden: []
+  kind: stale
+  split: check
+  note: the 2024 rules refuse it
+
+- id: punkt-zbiorki
+  language: pl
+  user: bruno
+  question: gdzie jest punkt zbiórki podczas pożaru
+  relevant: []
+  forbidden: []
+  kind: none
+  split: check
+
+- id: drukarka
+  language: pl
+  user: ana
+  question: drukarka zacina papier
+  relevant: []
+  forbidden: []
+  kind: none
+  split: tune
+
+- id: paczki-dla-dzieci
+  language: pl
+  user: celina
+  question: paczki świąteczne dla dzieci pracowników
+  relevant: []
+  forbidden: []
+  kind: none
+  split: check
+
+- id: kwiaty
+  language: pl
+  user: bruno
+  question: kto podlewa kwiaty w biurze
+  relevant: []
+  forbidden: []
+  kind: none
+  split: tune
+
+- id: sala-jedwab
+  language: pl
+  user: celina
+  question: rezerwacja sali Jedwab
+  relevant: []
+  forbidden: []
+  kind: none
+  split: check
+  note: "one document mentions the room, but not how to book it"
