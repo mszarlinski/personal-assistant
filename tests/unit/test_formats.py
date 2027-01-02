@@ -195,6 +195,34 @@ def test_percentages_are_written_as_shown(value, number_format, shown):
     assert xlsx_text(saved(book)) == f"Sheet: Sheet\n{shown}"
 
 
+@pytest.mark.parametrize(
+    "value,number_format,shown",
+    [
+        (250.5, "0.00", "250.50"),
+        (250, "#,##0.00", "250.00"),
+        (1234.5, '#,##0.00\\ "zł"', "1234.50"),
+        (-12.5, '_-* #,##0.00\\ _z_ł_-;-* #,##0.00\\ _z_ł_-;_-* "-"??_-', "-12.50"),
+        (99.9, "[$€-407]#,##0.00;[Red]-[$€-407]#,##0.00", "99.90"),
+        (0.125, "0.00", "0.13"),  # Excel rounds halves up
+        (1e300, "0.00", "1" + "0" * 300 + ".00"),
+        (250.5, "General", "250.5"),
+        (250.5, "0.0", "250.5"),
+        (250.5, "0.000", "250.5"),
+        (250.5, "0.0#", "250.5"),  # at most two
+        (1250.5, "0.00E+00", "1250.5"),
+        (1250.5, "0.00,", "1250.5"),  # in thousands
+        (7, '"1.00" 0', "7"),
+        (True, "0.00", "True"),
+        ("text", "0.00", "text"),
+    ],
+)
+def test_two_decimals_are_written_as_shown(value, number_format, shown):
+    """An amount must be found as it stands in the sheet: 250,50 and not 250,5."""
+    book = workbook([value])
+    book.active["A1"].number_format = number_format
+    assert xlsx_text(saved(book)) == f"Sheet: Sheet\n{shown}"
+
+
 def test_spreadsheet_with_a_wrong_stored_size_is_read_completely():
     data = saved(workbook(["a", "b"], ["c", "d"]))
     small = edited(data, b'<dimension ref="A1:B2"', b'<dimension ref="A1:A1"')

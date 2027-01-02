@@ -40,7 +40,13 @@ from kb.evaluation import (
     in_split,
 )
 from kb.ingest.content import SUPPORTED
-from kb.search.index import connect_opensearch, create_index, rebuild
+from kb.search.index import (
+    IndexRefused,
+    connect_opensearch,
+    create_index,
+    index_is_current,
+    rebuild,
+)
 from kb.search.query import MAX_LIMIT
 from kb.settings import Settings, SettingsError, api_port, config_dir, load_settings
 from kb.storage.db import connect, migrate
@@ -62,7 +68,7 @@ class _Commands(TyperGroup):
     def invoke(self, ctx):
         try:
             return super().invoke(ctx)
-        except (Problem, ConfigError, EvaluationError) as e:
+        except (Problem, ConfigError, EvaluationError, IndexRefused) as e:
             message = str(e)
         except SettingsError as e:
             message = f"{e}. See .env.example."
@@ -225,7 +231,10 @@ def init() -> None:
         migrate(conn)
     with connect_opensearch(settings) as os_client:
         create_index(os_client, settings.index_name)
+        current = index_is_current(os_client, settings.index_name)
     typer.echo("The database tables and the search index are ready.")
+    if not current:
+        typer.echo("The index is from an earlier version. `kb worker` rebuilds it when it starts.")
 
 
 @app.command()

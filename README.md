@@ -4,10 +4,11 @@ Search for a company's files that respects who may see what. It reads local fold
 
 - **Permissions:** people only find files in folders their groups may see. A folder nobody is given is visible to nobody.
 - **Private files:** you list files and folders that must never be read or shown. Private always wins.
-- **Languages:** documents and searches work in English and Polish, with or without accents. Word forms don't match yet: a search for `invoice` doesn't find `invoices`.
+- **Languages:** documents and searches work in English and Polish, with or without accents. Other forms of a word match too: `invoice` finds `invoices`, and `umowa` finds `umowy` and `umowie`. The exact word counts more. For other Polish forms, type the accents: `umowe` finds `umowę`, but not `umowa`. Names need their capital letter in the same way: `Gdańska` finds `Gdańsk`, but `gdańska` doesn't.
+- **Amounts** match with a decimal comma or point: `1234.56` finds `1 234,56`, `1,234.56` and `1234,56zł`.
 - **File types:** PDF, Word (`.docx`), Excel (`.xlsx`), Markdown and plain text, up to 10 MB each. Other types are skipped for now, and so are scanned PDFs, because they hold pictures of text.
 
-This is the first of several steps. The [design](docs/superpowers/specs/2026-12-30-knowledge-search-platform-design.md) describes the rest, and the [backlog](docs/backlog.md) collects later ideas.
+More steps follow. The [design](docs/superpowers/specs/2026-12-30-knowledge-search-platform-design.md) describes them, and the [backlog](docs/backlog.md) collects later ideas.
 
 > **Keep your own files outside this folder**, and also anything derived from them, such as search results, logs or copies of the database. If you use an AI coding assistant in this project, it sends what it reads here to its provider. The files in `sample/` are invented and safe to share.
 
@@ -158,11 +159,12 @@ uv run kb search marmalade
 
 Once `status` shows `indexed: 6`, Ana finds the budget. Results can take a few more seconds to appear. The order of results means little with so few files.
 
-Polish works with and without accents. Both of these find the Polish Wi-Fi guide:
+Polish works with and without accents, and in any form of a word. All of these find the Polish Wi-Fi guide:
 
 ```sh
 uv run kb search hasło
 uv run kb search haslo
+uv run kb search hasłem
 ```
 
 **6. Search as Bruno.** He finds the travel policies but not the budget.
@@ -267,7 +269,6 @@ Rebuild the index after any of these, with the worker running:
 
 - OpenSearch hung for a while, or the worker was killed. Removed text can then be left in the index. Search still hides it, and the rebuild deletes it.
 - Postgres was restored from a backup.
-- An update changed how the index is built.
 
 ```sh
 uv run kb index rebuild
@@ -277,7 +278,7 @@ Search finds little until the worker has gone through all documents. If the comm
 
 ## Updating an existing setup
 
-After updating the code, let Docker apply the current settings of both services:
+Stop the worker and the API and update the code. Then let Docker apply the current settings of both services. Do this before starting the worker, because OpenSearch needs the Polish dictionary that comes with the code. Without it, the worker stops and says so, and the old index stays:
 
 ```sh
 docker compose up -d --wait
@@ -289,9 +290,11 @@ Early versions let OpenSearch keep the text of searches in indexes named `top_qu
 curl -X DELETE "http://127.0.0.1:9200/top_queries-*"
 ```
 
-Then run `uv run kb init` and `uv run kb company apply`, restart the worker and the API, and rebuild the index if the update changed it.
+Then run `uv run kb init` and `uv run kb company apply`, and start the worker and the API again.
 
-If an update changes how files are read, the worker reads every file once more by itself. Files that were skipped because their type wasn't supported are then read too. Until a file's turn comes, search finds its earlier text. New and edited files wait their turn meanwhile, so with many files they can take longer than usual to appear.
+The rest happens by itself. If the update changes the search index, the worker builds it again when it starts and logs `index_rebuilt`. Search fails or finds little until the worker has gone through all documents.
+
+If the update changes how files are read, the worker reads every file once more. Files that were skipped because their type wasn't supported are then read too. Until a file's turn comes, search finds its earlier text. New and edited files wait their turn meanwhile, so with many files they can take longer than usual to appear.
 
 ## Measuring search quality
 
@@ -341,11 +344,13 @@ curl -X DELETE "http://127.0.0.1:9200/kb-eval-my-eval"
 ## Development
 
 ```sh
-uv run pytest          # needs both services running; uses its own test database and index
+uv run pytest              # needs both services running; uses its own test database and index
 uv run ruff check .
-git fetch --tags       # scripts/accept compares the acceptance tests with their tags
-scripts/accept 10      # runs the acceptance tests of tasks 1 to 10
+git fetch --tags --force   # scripts/accept compares the acceptance tests with their tags
+scripts/accept 14          # runs the acceptance tests of tasks 1 to 14
 ```
+
+`--force` is needed because one acceptance test was corrected and its tag replaced. Without it, git keeps the old tag and `scripts/accept` reports a difference.
 
 The code is in `src/kb`, in modules that depend on each other in one direction only, which a test checks:
 

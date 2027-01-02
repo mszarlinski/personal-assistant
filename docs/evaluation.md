@@ -34,27 +34,38 @@ uv run kb eval --save           # keep the scores as the new baseline
 
 Try changes out on the `tune` questions and confirm them on the `check` questions. Choosing by the `check` scores would make them worthless as a confirmation. Always run `--split check` before accepting a change: a run without `--split` applies the limits only to all questions together, which can hide a drop in the `check` questions.
 
-**Compare runs from the same project folder.** When documents score equally, search orders them by an ID that depends on where the files are. In another folder, the Polish nDCG came out 0.011 lower with the same documents. Before judging a change in a new checkout, run `kb eval` there without the change.
+The scores don't depend on where the project folder is: documents that score equally are ordered by title.
 
-## Today's baseline: keyword search
+## Today's baseline: words in any form
+
+Search now also matches other forms of a word, such as `umowie` for `umowa` and `policies` for `policy`. Before, a word had to be written the same way, apart from accents and capitals. Each cell shows before → after.
 
 | Questions | Number | Recall | MRR | nDCG |
 |---|---|---|---|---|
-| all | 66 | 0.652 | 0.554 | 0.566 |
-| English | 32 | 0.688 | 0.599 | 0.610 |
-| Polish | 34 | 0.618 | 0.512 | 0.525 |
-| exact words | 11 | 1.000 | 0.955 | 0.966 |
-| other word forms | 14 | 0.821 | 0.638 | 0.648 |
-| paraphrase | 12 | 0.542 | 0.422 | 0.425 |
-| other language | 13 | 0.000 | 0.000 | 0.000 |
-| near-duplicates | 8 | 0.875 | 0.875 | 0.875 |
-| old and new versions | 8 | 0.875 | 0.635 | 0.695 |
+| all | 66 | 0.652 → 0.689 | 0.544 → 0.612 | 0.558 → 0.614 |
+| English | 32 | 0.688 → 0.703 | 0.594 → 0.639 | 0.606 → 0.639 |
+| Polish | 34 | 0.618 → 0.676 | 0.497 → 0.586 | 0.514 → 0.590 |
+| exact words | 11 | 1.000 → 1.000 | 0.909 → 0.909 | 0.933 → 0.933 |
+| other word forms | 14 | 0.821 → 0.893 | 0.638 → 0.845 | 0.648 → 0.802 |
+| paraphrase | 12 | 0.542 → 0.583 | 0.422 → 0.490 | 0.425 → 0.480 |
+| other language | 13 | 0.000 → 0.000 | 0.000 → 0.000 | 0.000 → 0.000 |
+| near-duplicates | 8 | 0.875 → 0.875 | 0.875 → 0.875 | 0.875 → 0.875 |
+| old and new versions | 8 | 0.875 → 1.000 | 0.615 → 0.708 | 0.679 → 0.783 |
 
 The other 16 questions have no right document, so they have no score. No forbidden document was shown.
+
+**What got better.** 12 of the 66 questions have a better nDCG: 4 in English and 8 in Polish. None has a worse one. In other forms of a word, that is 6 of 14 questions, so this gain is unlikely to be chance. Most other lines move by only one or two questions, which can be chance, and so can the English recall. The 35 `check` questions confirm the gain: nDCG 0.520 → 0.589.
+
+**What got worse.** Six of the 16 questions without an answer get more results: "drukarka" rose from 1 to 5, "sala-jedwab" from 1 to 14. Two right documents that were already below the first 10 fell a few places further ("laptop-do-iranu", "odlaczenie-francja").
+
+**How much more the exact word counts.** 1.5 times, because it scored best on the `tune` questions: nDCG 0.642, against 0.639 for 1, 0.634 for 2 and 0.633 for 3. These differences come from a place or two in a few questions, so any of these values would do.
+
+**Amounts** match with a decimal comma or point. No question asks for one, so the scores don't show it; tests do.
+
+**Time.** A search takes about 50 ms on average, as before.
 
 Today's search is worst at:
 
 - **Questions in the other language.** It finds none of them. "minimalna długość hasła" doesn't lead to the English password page, and "who is the first aider" doesn't lead to the Polish page about accidents.
 - **Questions in other words than the document.** About half of the right documents are found. "can I have a second job in the evenings" has its page in 19th place, and "dostawca przysłał mi drogie wino, mogę je zatrzymać?" finds none of its three documents.
-- **Other forms of a word.** The right document is usually found, but often not first, because the other words of the question have to find it. "gdzie znajdę apteczkę" doesn't find the page that says "Apteczki wiszą w szatni".
 - **Saying that there is no answer.** "can I bring my dog to the office" gives at least 50 results, and none of them answers it.

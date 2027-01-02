@@ -210,6 +210,18 @@ def test_changed_documents_still_fail_after_a_drop(collection):
     assert CHANGED in output and "WORSE" in output
 
 
+def test_a_file_that_became_unreadable_stops_it(collection):
+    """Its earlier text is still indexed, but what the scores are based on is no longer known."""
+    collection.write("extra.md", "The stoat hides.")
+    collection.run("--save")
+    path = collection.folder / "docs" / "extra.md"
+    path.chmod(0)
+    try:
+        assert "can't be read" in collection.refuses()
+    finally:
+        path.chmod(0o644)
+
+
 def test_a_better_parser_is_no_change_of_the_documents(collection, monkeypatch):
     collection.run("--save")
     monkeypatch.setattr("kb.ingest.scan.PARSER_VERSION", 999)

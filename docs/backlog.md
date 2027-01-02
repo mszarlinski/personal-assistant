@@ -81,7 +81,6 @@ The first pull request covers normal use, plus every permission and private-file
 ## Small follow-ups from the step 1 review
 
 - **Decide:** `GET /connections` shows every connection's name and status to any signed-in user, even for folders they can't see. An administrator role, needed for the dashboard, would settle it.
-- Files of unsupported types are read, up to 10 MB each, before they are skipped. That is slow for folders of photos or videos; checking the name first would avoid it.
 
 ## Reading files: known gaps
 
@@ -90,3 +89,13 @@ The first pull request covers normal use, plus every permission and private-file
 - Excel: later passages of a long table don't repeat the column names; durations and very small numbers look unusual; formulas saved without a value are empty.
 - After an update that changes how files are read, new and edited files wait until all others have been read again. Reading them first would help with large collections.
 - There is no time limit for reading one file, so a damaged one could hold up all others until the worker is restarted.
+
+## Search: known gaps
+
+- An amount with a point for thousands, `3.650,00`, isn't recognised as 3650.00.
+- A whole amount and the same one with decimals don't match: `250` doesn't find `250,00`.
+- The file name can't be searched if the document has a title of its own.
+- A code joined by `_`, such as `FV_2026_17`, is one word. Searching for a part of it finds nothing.
+- Part of a date doesn't find the whole date: `31.01` misses `31.01.2026`.
+- `wifi` doesn't find `Wi-Fi`.
+- Long questions also match on small words such as "the" or "w". That adds weak results, and a preview can show the passage around such a word instead of the important one.

@@ -13,11 +13,12 @@ from sync_helpers import execute, query
 from typer.testing import CliRunner
 
 import kb.cli
+import kb.search.index
 from kb.access.apply import apply_private, load_private
 from kb.access.private_rules import PrivateRules
 from kb.api.tokens import verify
 from kb.cli import app
-from kb.search.index import create_index
+from kb.search.index import create_index, index_is_current
 from kb.storage.db import document_id
 from kb.worker import WORKER_LOCK
 
@@ -80,6 +81,13 @@ def test_init_creates_the_tables_and_the_index(empty_db, os_client, settings, kb
     kb_command("init")  # harmless
     assert os_client.indices.exists(index=settings.index_name)
     assert "nothing scanned yet" in kb_command("status").lower()
+
+
+def test_init_says_that_an_outdated_index_will_be_rebuilt(conn, os_client, settings, kb_command):
+    assert "earlier version" not in kb_command("init")
+    os_client.indices.put_mapping(index=settings.index_name, body={"_meta": {"version": 1}})
+    assert "`kb worker` rebuilds it" in kb_command("init")
+    assert not index_is_current(os_client, settings.index_name)
 
 
 def test_company_apply_stores_the_config_and_prints_warnings(conn, files, kb_command):
@@ -262,6 +270,21 @@ def test_rebuild_recreates_the_index_and_queues_every_document(
     )
     assert "1 document queued" in kb_command("index", "rebuild")
     assert query(conn, "select kind from jobs") == [{"kind": "project"}]
+
+
+@pytest.mark.parametrize("command", ["index rebuild", "worker"])
+def test_an_index_that_opensearch_refuses_is_one_clear_line(
+    conn, os_client, settings, kb_command, monkeypatch, command
+):
+    create_index(os_client, settings.index_name)
+    os_client.indices.put_mapping(index=settings.index_name, body={"_meta": {"version": 1}})
+    # What OpenSearch says when it doesn't have the dictionary.
+    analysis = {"filter": {"polish": {"type": "hunspell", "locale": "xx_XX"}}}
+    monkeypatch.setattr(kb.search.index, "INDEX_BODY", {"settings": {"analysis": analysis}})
+    monkeypatch.setattr(signal, "signal", lambda *_: None)  # the worker's would outlive the test
+    output = kb_command(*command.split(), fails=True)
+    assert "docker compose up -d --wait" in output and "was not changed" in output
+    assert os_client.indices.exists(index=settings.index_name)
 
 
 def test_a_failed_rebuild_says_to_run_it_again(conn, kb_command, monkeypatch):

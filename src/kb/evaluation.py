@@ -1,7 +1,8 @@
 """Measure how well search answers a fixed set of questions.
 
 A collection is a folder with company.yaml, private.yaml, questions.yaml and documents. It gets a
-database and an index of its own, which are kept, so that a later run only handles changed files.
+database and an index of its own. Both are kept. A later run reads only the files that changed, but
+always builds the index anew.
 """
 
 import hashlib
@@ -10,11 +11,11 @@ import os
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import MISSING, asdict, dataclass, fields, replace
 from math import log2
-from pathlib import Path, PurePath
+from pathlib import Path
 from statistics import fmean
 
 import psycopg
@@ -26,9 +27,6 @@ from kb.access.apply import apply_company, apply_private
 from kb.access.company import Company
 from kb.access.paths import ConfigError, load_yaml
 from kb.access.private_rules import PrivateRules
-from kb.connectors.base import ItemGone, ItemPrivate, ItemUnreadable, RetryLater
-from kb.connectors.filesystem import FilesystemConnector
-from kb.ingest.content import SUPPORTED
 from kb.ingest.reader import ingest
 from kb.ingest.scan import scan
 from kb.search.index import (
@@ -223,7 +221,7 @@ def baseline(report: Report) -> dict:
 
 
 def evaluate(settings: Settings, folder: Path) -> Report:
-    """Bring the collection's own index up to date, then ask every question as its user."""
+    """Read the collection's changed files, build its index, then ask every question as its user."""
     quiet_opensearch_logs()
     folder = Path(_nfc(os.path.realpath(folder)))
     own = _own_settings(settings, folder.name)
@@ -243,7 +241,7 @@ def evaluate(settings: Settings, folder: Path) -> Report:
         apply_private(conn, collection.rules)
         apply_company(conn, collection.company)
         _read_changes(conn, collection.company)
-        _update_index(conn, os_client, own.index_name)
+        _build_index(conn, os_client, own.index_name)
         paths, unread = _documents(conn)
         _check_indexed(collection, set(paths.values()), unread)
         answers = []
@@ -254,7 +252,7 @@ def evaluate(settings: Settings, folder: Path) -> Report:
                 raise EvaluationError(f"Question {q.id}: {e}.") from None
             found = [paths[result.document_id] for result in results]
             answers.append(_answer(collection, q, found))
-        documents = _documents_mark(conn, collection)
+        documents = _documents_mark(folder, paths.values())
     return Report(answers, dict(sorted(Counter(unread.values()).items())), documents)
 
 
@@ -351,17 +349,13 @@ def _read_changes(conn: psycopg.Connection, company: Company) -> None:
         ingest(conn, job)
 
 
-def _update_index(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> None:
+def _build_index(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> None:
     """Build the index anew.
 
     For some time, OpenSearch counts replaced and deleted chunks in its word statistics, so in an
     updated index the same documents would score differently.
     """
     rebuild(conn, os_client, index)
-    _project_all(conn, os_client, index)
-
-
-def _project_all(conn: psycopg.Connection, os_client: OpenSearch, index: str) -> None:
     while job := claim(conn, "project"):
         try:
             project(conn, os_client, index, job)
@@ -389,27 +383,18 @@ def _documents(conn: psycopg.Connection) -> tuple[dict[str, str], dict[str, str]
     return paths, unread
 
 
-def _documents_mark(conn: psycopg.Connection, collection: Collection) -> str:
+def _documents_mark(folder: Path, documents: Iterable[str]) -> str:
     """Changes with the paths and content of the documents, and with company.yaml and private.yaml.
 
     It is made from the files, not from stored text, which also changes with the parser.
     """
     mark = hashlib.sha256()
-    for name in ("company.yaml", "private.yaml"):
-        mark.update(hashlib.sha256((collection.folder / name).read_bytes()).digest())
-    rows = conn.execute(
-        "select connection, source_id from documents where state <> 'purged'"
-    ).fetchall()
-    conn.commit()
-    files = {os.path.relpath(r["source_id"], collection.folder): r for r in rows}
-    for name, row in sorted(files.items()):
-        if PurePath(name).suffix.lower() not in SUPPORTED:
-            continue  # such files are never opened
-        connection = collection.company.connection(row["connection"])
+    names = sorted(os.path.relpath(path, folder) for path in documents)
+    for name in ("company.yaml", "private.yaml", *names):
         try:
-            content = FilesystemConnector(connection, collection.rules).fetch(row["source_id"])
-        except (ItemGone, ItemPrivate, ItemUnreadable, RetryLater):
-            content = b""
+            content = (folder / name).read_bytes()
+        except OSError as e:
+            raise EvaluationError(f"{name} can't be read ({type(e).__name__}).") from None
         mark.update(hashlib.sha256(name.encode()).digest() + hashlib.sha256(content).digest())
     return mark.hexdigest()
 

@@ -118,6 +118,28 @@ def test_leftover_running_job_is_picked_up(conn, site, root, indexed):
     assert jobs(conn, "ingest", "running") == []
 
 
+def test_an_outdated_index_is_rebuilt_once_and_logged(os_client, site, indexed, caplog):
+    def rebuilds():
+        return [m for m in caplog.messages if m.startswith("index_rebuilt")]
+
+    with worker(site):
+        until(20, lambda: len(indexed()) == 2)
+    assert rebuilds() == []
+    os_client.indices.put_mapping(index=site.index_name, body={"_meta": {"version": 1}})
+    for _ in range(2):
+        with worker(site):
+            until(20, lambda: len(indexed()) == 2)
+    assert rebuilds() == ["index_rebuilt documents=2"]
+
+
+def test_a_deleted_index_is_filled_again_at_the_start(os_client, site, indexed):
+    with worker(site):
+        until(20, lambda: len(indexed()) == 2)
+    os_client.indices.delete(index=site.index_name)
+    with worker(site):
+        until(20, lambda: os_client.indices.exists(index=site.index_name) and len(indexed()) == 2)
+
+
 def test_nothing_happens_before_a_company_is_applied(conn, os_client, settings, caplog):
     caplog.set_level(logging.INFO, "kb")
     with worker(settings):
