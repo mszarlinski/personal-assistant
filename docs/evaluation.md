@@ -56,7 +56,7 @@ The other 16 questions have no right document, so they have no score. No forbidd
 
 **What got better.** 12 of the 66 questions have a better nDCG: 4 in English and 8 in Polish. None has a worse one. In other forms of a word, that is 6 of 14 questions, so this gain is unlikely to be chance. Most other lines move by only one or two questions, which can be chance, and so can the English recall. The 35 `check` questions confirm the gain: nDCG 0.520 → 0.589.
 
-**What got worse.** Six of the 16 questions without an answer get more results: "drukarka" rose from 1 to 5, "sala-jedwab" from 1 to 14. Two right documents that were already below the first 10 fell a few places further ("laptop-do-iranu", "odlaczenie-francja").
+**What got worse.** Five of the 16 questions without an answer get more results: "drukarka" rose from 1 to 5, "sala-jedwab" from 1 to 14. Two right documents that were already below the first 10 fell a few places further ("laptop-do-iranu", "odlaczenie-francja").
 
 **How much more the exact word counts.** 1.5 times, because it scored best on the `tune` questions: nDCG 0.642, against 0.639 for 1, 0.634 for 2 and 0.633 for 3. These differences come from a place or two in a few questions, so any of these values would do.
 

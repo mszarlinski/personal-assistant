@@ -99,3 +99,6 @@ The first pull request covers normal use, plus every permission and private-file
 - Part of a date doesn't find the whole date: `31.01` misses `31.01.2026`.
 - `wifi` doesn't find `Wi-Fi`.
 - Long questions also match on small words such as "the" or "w". That adds weak results, and a preview can show the passage around such a word instead of the important one.
+- Short words that end in "s" lose it, so `NAS` or `POS` also find texts with the Polish words "na" and "po". The exact word comes first.
+- A date written as `31.01.2026r.` isn't found by `31.01.2026`.
+- Whole amounts also miss Excel cells shown with two decimals: `1750` doesn't find `1750.00`.
