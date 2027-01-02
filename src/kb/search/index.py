@@ -1,6 +1,7 @@
 """Make OpenSearch match Postgres. The index is a copy that can be rebuilt at any time."""
 
 import logging
+import unicodedata
 from uuid import UUID
 
 import psycopg
@@ -21,14 +22,30 @@ TIMEOUT = 120
 # Raise this when a change to INDEX_BODY, or to what is written to the index, needs an index built
 # afresh. The worker then rebuilds it at its next start. Indexes from before there were versions have
 # none.
-INDEX_VERSION = 2
+INDEX_VERSION = 3
+
+# Accents can be stored as separate characters, as in many macOS file names.
+FOLDED = {
+    "type": "custom",
+    "char_filter": ["accents"],
+    "tokenizer": "standard",
+    "filter": ["lowercase", "asciifolding"],
+}
+# Every form of a word becomes its base form: `umowie` and `umowy` match `umowa`. kstem does this for
+# English. The Polish dictionary leaves English words alone. It knows words by their composed accents
+# (NFC), so accents are dropped after it.
+FORMS = {
+    "type": "custom",
+    "tokenizer": "standard",
+    "filter": ["lowercase", "polish", "kstem", "asciifolding", "once"],
+}
+FORMS_FIELD = {"type": "text", "analyzer": "forms", "search_analyzer": "forms_query"}
 
 INDEX_BODY = {
     "settings": {
         "number_of_shards": 1,
         "number_of_replicas": 0,
         "analysis": {
-            # Accents can be stored as separate characters, as in many macOS file names.
             "char_filter": {
                 "accents": {
                     "type": "pattern_replace",
@@ -37,12 +54,18 @@ INDEX_BODY = {
                 }
             },
             "analyzer": {
-                "folded": {
-                    "type": "custom",
-                    "char_filter": ["accents"],
-                    "tokenizer": "standard",
-                    "filter": ["lowercase", "asciifolding"],
-                }
+                "folded": FOLDED,
+                "folded_query": FOLDED | {"filter": [*FOLDED["filter"], "most"]},
+                "forms": FORMS,
+                "forms_query": FORMS | {"filter": [*FORMS["filter"], "most"]},
+            },
+            "filter": {
+                "polish": {"type": "hunspell", "locale": "pl_PL", "dedup": True},
+                # A word can have several base forms, which can be the same without accents.
+                "once": {"type": "unique", "only_on_same_position": True},
+                # OpenSearch refuses a query with over 1,024 pairs of a word and a field. Each word
+                # is looked up in two fields by each of the two analyzers.
+                "most": {"type": "limit", "max_token_count": 200},
             },
             "normalizer": {
                 "folded": {
@@ -64,9 +87,18 @@ INDEX_BODY = {
             "title": {
                 "type": "text",
                 "analyzer": "folded",
-                "fields": {"sort": {"type": "keyword", "normalizer": "folded"}},
+                "search_analyzer": "folded_query",
+                "fields": {
+                    "forms": FORMS_FIELD,
+                    "sort": {"type": "keyword", "normalizer": "folded"},
+                },
             },
-            "text": {"type": "text", "analyzer": "folded"},
+            "text": {
+                "type": "text",
+                "analyzer": "folded",
+                "search_analyzer": "folded_query",
+                "fields": {"forms": FORMS_FIELD},
+            },
         },
     },
 }
@@ -167,8 +199,8 @@ def _write_chunks(
                 "ordinal": chunk["ordinal"],
                 "doc_version": row["version"],
                 "access": row["access"],
-                "title": row["title"],
-                "text": chunk["text"],
+                "title": unicodedata.normalize("NFC", row["title"]),
+                "text": unicodedata.normalize("NFC", chunk["text"]),
             },
         }
         for chunk in chunks

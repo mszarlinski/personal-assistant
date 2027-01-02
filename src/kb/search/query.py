@@ -16,6 +16,7 @@ MAX_LIMIT = 50
 PAGE_SIZE = 50
 MAX_PAGES = 10
 SNIPPET = 240
+EXACT_BOOST = 1.5  # how much more a word counts as typed than in another form
 
 _WORD = re.compile(r"[\w\u0300-\u036f]+")  # the range holds accents stored as separate characters
 # Letters that the index's asciifolding filter replaces but Unicode doesn't decompose.
@@ -89,7 +90,7 @@ def search(
 
 
 def _clean(query: str, limit: int) -> str:
-    query = query.strip()
+    query = unicodedata.normalize("NFC", query).strip()  # as in the index
     if not query:
         raise InvalidQuery("the query is empty")
     if len(query) > MAX_QUERY:
@@ -121,13 +122,15 @@ def _candidates(
     # documents use a word. This is an accepted limit, described in the design.
     matches = {
         "query": query,
-        "fields": ["title^2", "text"],
         "type": "cross_fields",  # share word counts, so a word common in titles still counts there
     }
+    exact = {"fields": ["title^2", "text"], "boost": EXACT_BOOST}
+    forms = {"fields": ["title.forms^2", "text.forms"]}
     body = {
         "query": {
             "bool": {
-                "must": {"multi_match": matches},
+                "should": [{"multi_match": matches | exact}, {"multi_match": matches | forms}],
+                "minimum_should_match": 1,
                 "filter": {"terms": {"access": principals}},
             }
         },
