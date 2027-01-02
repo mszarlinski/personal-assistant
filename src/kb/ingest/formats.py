@@ -29,7 +29,11 @@ MAX_UNZIPPED = 100 * 1024 * 1024  # Word and Excel files are ZIP files, which ca
 MAX_ROWS = 1_048_576  # the most that Excel allows in a sheet
 
 PERCENT = re.compile(r"(?:\.([0#?]+)|[0#?])(?:\\? )*%")  # a digit, then the percent sign
-# The digits of a percentage are never limited, as Excel's largest number has 309.
+# Parts of a number format that aren't digits: quoted text, escaped characters, colours and currencies
+# in brackets, and spaces as wide as a character.
+NOT_DIGITS = re.compile(r'"[^"]*"|\[[^]]*]|[\\_*].')
+TWO_DECIMALS = re.compile(r"\.00(?![0#?,E])")  # not `0.00E+00` or `0.00,` (in thousands)
+# The digits of a shown number are never limited, as Excel's largest number has 309.
 ALL_DIGITS = Context(prec=400, rounding=ROUND_HALF_UP)
 
 
@@ -169,12 +173,16 @@ def _value_text(cell: ReadOnlyCell | EmptyCell) -> str:
     if isinstance(value, date | time):
         return value.isoformat()
     if type(value) in (int, float) and (percent := PERCENT.search(cell.number_format)):
-        decimals = Decimal(1).scaleb(-len(percent[1] or ""))
-        shown = Decimal(str(value)).scaleb(2, ALL_DIGITS).quantize(decimals, context=ALL_DIGITS)
-        return f"{shown:f}%"
+        return _rounded(Decimal(str(value)).scaleb(2, ALL_DIGITS), len(percent[1] or "")) + "%"
+    if type(value) in (int, float) and TWO_DECIMALS.search(NOT_DIGITS.sub("", cell.number_format)):
+        return _rounded(Decimal(str(value)), 2)
     if isinstance(value, float):  # as Excel does: no ".0", and at most 15 digits
         return str(int(value)) if value.is_integer() else format(value, ".15g")
     return _one_line(str(value))
+
+
+def _rounded(number: Decimal, decimals: int) -> str:
+    return f"{number.quantize(Decimal(1).scaleb(-decimals), context=ALL_DIGITS):f}"
 
 
 def _line(cells: list[str]) -> str:
