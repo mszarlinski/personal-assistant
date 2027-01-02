@@ -4,7 +4,7 @@ Search for a company's files that respects who may see what. It reads local fold
 
 - **Permissions:** people only find files in folders their groups may see. A folder nobody is given is visible to nobody.
 - **Private files:** you list files and folders that must never be read or shown. Private always wins.
-- **Languages:** documents and searches work in English and Polish, with or without accents. Other forms of a word match too: `invoice` finds `invoices`, and `umowa` finds `umowy` and `umowie`. The exact word counts more. For other Polish forms, type the accents: `umowe` finds `umowę`, but not `umowa`.
+- **Languages:** documents and searches work in English and Polish, with or without accents. Other forms of a word match too: `invoice` finds `invoices`, and `umowa` finds `umowy` and `umowie`. The exact word counts more. For other Polish forms, type the accents: `umowe` finds `umowę`, but not `umowa`. Names need their capital letter in the same way: `Gdańska` finds `Gdańsk`, but `gdańska` doesn't.
 - **Amounts** match with a decimal comma or point: `1234.56` finds `1 234,56`, `1,234.56` and `1234,56zł`.
 - **File types:** PDF, Word (`.docx`), Excel (`.xlsx`), Markdown and plain text, up to 10 MB each. Other types are skipped for now, and so are scanned PDFs, because they hold pictures of text.
 

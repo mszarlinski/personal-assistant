@@ -88,6 +88,44 @@ def test_the_longest_query_is_not_too_much_for_opensearch(world, word):
     assert found(query) == ["match"]
 
 
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("Gdańsk", "Gdańska"),
+        ("Warszawa", "Warszawie"),
+        ("Jan Nowak", "Janem Nowakiem"),
+        ("WARSZAWA", "Warszawie"),
+        ("GDAŃSKA", "Gdańsk"),
+        ("Faktura", "faktury"),
+        ("FAKTURA", "fakturami"),
+        ("UMOWY", "umowa"),
+        ("Hasła", "hasło"),
+        ("expense", "expenses"),
+        ("office", "offices"),
+        ("date", "dates"),
+        ("part", "parts"),
+        ("leave", "leaves"),
+        ("Offices", "OFFICE"),
+        ("party", "parties"),
+    ],
+)
+def test_names_capitals_and_plurals(world, first, second):
+    add, found = world
+    add("other", "Nothing to do with it.")
+    add("first", f"{first}: 7.")
+    add("second", f"{second}: 7.")
+    assert found(first) == ["first", "second"]
+    assert found(second) == ["second", "first"]
+
+
+def test_a_name_in_lower_case_finds_at_least_the_same_form(world):
+    """The dictionary knows names only with a capital."""
+    add, found = world
+    add("base form", "Gdańsk leży nad morzem.")
+    add("same form", "Widok Gdańska.")
+    assert found("gdańska") == ["same form"]
+
+
 def test_every_word_of_a_question_can_have_another_form(world):
     add, found = world
     add("both", "Pracownicy podpisali umowy.")

@@ -22,7 +22,7 @@ TIMEOUT = 120
 # Raise this when a change to INDEX_BODY, or to what is written to the index, needs an index built
 # afresh. The worker then rebuilds it at its next start. Indexes from before there were versions have
 # none.
-INDEX_VERSION = 5
+INDEX_VERSION = 6
 
 AMOUNTS = ["thousands", "decimal_comma", "currency"]  # in this order
 # Accents can be stored as separate characters, as in many macOS file names.
@@ -32,14 +32,15 @@ FOLDED = {
     "tokenizer": "standard",
     "filter": ["lowercase", "asciifolding"],
 }
-# Every form of a word becomes its base form: `umowie` and `umowy` match `umowa`. kstem does this for
-# English. The Polish dictionary leaves English words alone. It knows words by their composed accents
-# (NFC), so accents are dropped after it.
+# Every form of a word becomes its base form: `umowie` and `umowy` match `umowa`. The Polish dictionary
+# comes first, because it knows words by their composed accents (NFC), and names by their capital. It
+# also changes some English words, such as `party` to `part`, but the same way in texts and queries.
+# kstem does the English forms, and `plural` the many plurals that it leaves alone.
 FORMS = {
     "type": "custom",
     "char_filter": AMOUNTS,
     "tokenizer": "standard",
-    "filter": ["lowercase", "polish", "kstem", "asciifolding", "once"],
+    "filter": ["polish", "lowercase", "kstem", "plural", "asciifolding", "once"],
 }
 FORMS_FIELD = {"type": "text", "analyzer": "forms", "search_analyzer": "forms_query"}
 
@@ -83,6 +84,7 @@ INDEX_BODY = {
             },
             "filter": {
                 "polish": {"type": "hunspell", "locale": "pl_PL", "dedup": True},
+                "plural": {"type": "stemmer", "language": "minimal_english"},
                 # A word can have several base forms, which can be the same without accents.
                 "once": {"type": "unique", "only_on_same_position": True},
                 # OpenSearch refuses a query with over 1,024 pairs of a word and a field. Each word
