@@ -1,5 +1,6 @@
 import logging
 
+import openpyxl
 import psycopg
 import pytest
 from integration.sync_helpers import (
@@ -21,6 +22,7 @@ from psycopg.types.json import Jsonb
 
 from kb.access.apply import apply_company, apply_private
 from kb.connectors.base import ItemGone, ItemPrivate, ItemUnreadable, RetryLater
+from kb.ingest import reader
 from kb.ingest.reader import ingest
 from kb.ingest.scan import scan
 from kb.storage.db import connect
@@ -311,3 +313,48 @@ def test_connection_removed_during_ingest(conn, settings, path, monkeypatch):
     ingest_all(conn)
     assert get(conn, path)["state"] == "purged" and texts(conn, path) == []
     assert jobs(conn, "ingest") == [] and jobs(conn, "ingest", "running") == []
+
+
+def test_unsupported_file_is_never_fetched(conn, path, monkeypatch):
+    other = path.with_name("drawing.dwg")
+    other.write_bytes(b"lines")
+    path.unlink()
+    scan(conn, "docs")
+    failing(monkeypatch, "fetch", AssertionError("read"))
+    ingest_all(conn)
+    row = get(conn, other)
+    assert (row["state"], row["reason"]) == ("skipped", "unsupported_type")
+    assert jobs(conn, "ingest") == []
+
+
+def test_unsupported_file_marked_private_during_ingest_is_purged(conn, settings, path, monkeypatch):
+    """It isn't fetched, so only the last check can notice."""
+    other = path.with_name("drawing.dwg")
+    other.write_bytes(b"lines")
+    path.unlink()
+    scan(conn, "docs")
+    real = reader.supported_type
+
+    def mark(filename):
+        with connect(settings) as owner:
+            body = Jsonb(rules(str(other)).to_json())
+            owner.execute("update config set body = %s where kind = 'private'", (body,))
+        return real(filename)
+
+    monkeypatch.setattr(reader, "supported_type", mark)
+    ingest_all(conn)
+    assert get(conn, other)["state"] == "purged"
+
+
+def test_table_rows_are_stored_whole(conn, path):
+    book = openpyxl.Workbook()
+    rows = [f"Item {i} | some words about it" for i in range(100)]
+    for row in rows:
+        book.active.append(row.split(" | "))
+    sheet = path.with_name("list.xlsx")
+    book.save(sheet)
+    scan(conn, "docs")
+    ingest_all(conn)
+    stored = texts(conn, sheet)
+    assert len(stored) > 1
+    assert [line for text in stored for line in text.split("\n")] == ["Sheet: Sheet", *rows]
