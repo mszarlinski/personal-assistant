@@ -10,6 +10,7 @@ from kb.access.apply import load_company, load_private, purge_documents
 from kb.access.paths import is_under
 from kb.connectors.base import Item, Listing, RetryLater
 from kb.connectors.filesystem import FilesystemConnector
+from kb.ingest.content import PARSER_VERSION
 from kb.storage.db import document_id
 from kb.storage.jobs import drop_waiting_ingests, enqueue
 
@@ -111,7 +112,7 @@ def _store(
             if old:
                 restored.append(doc)
             continue
-        content_changed = item.fingerprint != old["seen_fingerprint"]
+        content_changed = _seen(item) != old["seen_fingerprint"]
         access_changed = item.access != old["access"]
         if content_changed:
             new_content.append((doc, item))
@@ -123,7 +124,7 @@ def _store(
     cursor = conn.cursor()
     cursor.executemany(
         "update documents set seen_fingerprint = %s, modified_at = %s, link = %s where id = %s",
-        [(i.fingerprint, i.modified_at, i.link, doc) for doc, i in new_content],
+        [(_seen(i), i.modified_at, i.link, doc) for doc, i in new_content],
     )
     cursor.executemany(
         "update documents set access = %s, version = version + 1 where id = %s",
@@ -156,6 +157,11 @@ def _store(
     return len(new), changed, len(removed)
 
 
+def _seen(item: Item) -> str:
+    """What to store as seen_fingerprint: it changes with the file, and with the parser."""
+    return f"{PARSER_VERSION}:{item.fingerprint}"
+
+
 def _add(conn: psycopg.Connection, connection: str, new: list[tuple[UUID, Item]]) -> None:
     """Insert documents, or restore purged ones."""
     conn.cursor().executemany(
@@ -166,7 +172,7 @@ def _add(conn: psycopg.Connection, connection: str, new: list[tuple[UUID, Item]]
         " modified_at = excluded.modified_at, seen_fingerprint = excluded.seen_fingerprint,"
         " state = 'pending', access = excluded.access, version = documents.version + 1",
         [
-            (doc, connection, i.source_id, i.link, i.modified_at, i.fingerprint, i.access)
+            (doc, connection, i.source_id, i.link, i.modified_at, _seen(i), i.access)
             for doc, i in new
         ],
     )

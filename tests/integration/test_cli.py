@@ -202,6 +202,14 @@ def test_preview_uses_the_files_on_disk_and_opens_none(
     assert len(stored_rules(conn)) == 1 and stored_rules(conn)[0]["revision"] == 1
 
 
+def test_preview_lists_every_type_that_is_read(files, kb_command):
+    for name in ("a.docx", "b.PDF", "c.xlsx", "d.doc"):
+        (files / name).write_bytes(b"")
+    indexed, _, unsupported = kb_command("private", "preview").split("skipped: ")
+    assert all(f"{files}/{name}\n" in indexed for name in ("a.docx", "b.PDF", "c.xlsx"))
+    assert f"{files}/d.doc\n" in unsupported
+
+
 def test_preview_needs_only_the_config_files(files, kb_command, monkeypatch):
     for name in ("KB_DATABASE_URL", "KB_OPENSEARCH_URL", "KB_TOKEN_SECRET"):
         monkeypatch.delenv(name)

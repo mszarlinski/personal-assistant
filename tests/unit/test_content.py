@@ -50,7 +50,7 @@ def test_extension_is_case_insensitive_and_markdown_is_supported():
 @pytest.mark.parametrize(
     "name,data,reason",
     [
-        ("a.pdf", b"%PDF", "unsupported_type"),
+        ("a.odt", b"PK", "unsupported_type"),
         ("noext", b"hello", "unsupported_type"),
         (".md", b"hello", "unsupported_type"),
         ("a.txt", b"\xff\xfe\x00bad", "not_text"),
@@ -59,7 +59,8 @@ def test_extension_is_case_insensitive_and_markdown_is_supported():
         ("a.md", b"  \n ", "empty"),
         ("a.md", b"\xef\xbb\xbf \n", "empty"),
         ("a.txt", b"x" * (MAX_BYTES + 1), "too_large"),
-        ("a.pdf", b"x" * (MAX_BYTES + 1), "unsupported_type"),
+        ("a.odt", b"x" * (MAX_BYTES + 1), "unsupported_type"),
+        ("a.pdf", b"x" * (MAX_BYTES + 1), "too_large"),
         ("a.txt", b"\x00" * (MAX_BYTES + 1), "too_large"),
     ],
 )
@@ -170,3 +171,96 @@ def test_huge_inputs_are_chunked_quickly(text):
     chunks = timed(lambda: chunk(text))
     assert all(0 < len(c) <= 1200 for c in chunks)
     assert len("".join("".join(chunks).split())) == len("".join(text.split()))
+
+
+def test_front_matter_gives_the_title():
+    data = b"---\ntitle: Finance\n---\n\nWelcome"
+    assert parse("_index.md", data).title == "Finance"
+    assert "title:" not in parse("_index.md", data).text
+
+
+def test_other_front_matter_stays_searchable():
+    parsed = parse("a.md", b"---\nClient: Acme\ntitle: Offer\ntags: [x, y]\n---\n# Heading\n")
+    assert parsed.title == "Offer"
+    assert parsed.text == "Client: Acme\n\ntags: [x, y]\n\n# Heading\n"
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_front_matter_with_either_line_ending_and_a_byte_order_mark(ending):
+    data = ending.join(["---", 'title: "Urlopy:  zasady"', "---", "Treść"]).encode("utf-8-sig")
+    parsed = parse("a.md", data)
+    assert (parsed.title, parsed.text) == ("Urlopy: zasady", "Treść")
+
+
+def test_front_matter_title_over_several_lines_is_taken_out_whole():
+    parsed = parse("a.md", b"---\ntitle: >\n  Long\n  title\nday: 2026-02-31\n---\nbody")
+    assert (parsed.title, parsed.text) == ("Long title", "day: 2026-02-31\n\nbody")
+
+
+def test_file_with_only_front_matter_is_indexed_if_more_than_the_title_is_left():
+    parsed = parse("a.md", b"---\ntitle: Offer\nClient: Acme\n---\n")
+    assert (parsed.title, parsed.text.strip()) == ("Offer", "Client: Acme")
+    with pytest.raises(Skip) as e:
+        parse("a.md", b"---\ntitle: Offer\n---\n")
+    assert e.value.reason == "empty"
+
+
+@pytest.mark.parametrize("block", ["title: 2026", "title: [a, b]", "title: ''", "author: Ana"])
+def test_front_matter_without_a_usable_title_stays_as_it_is(block):
+    text = f"---\n{block}\n---\n# Heading\n"
+    parsed = parse("a.md", text.encode())
+    assert (parsed.title, parsed.text) == ("Heading", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\ntitle: a: b\n---\nbody",  # broken YAML
+        "---\ntitle: a\ntitle: b\n---\nbody",
+        "---\nname: &x a\ntitle: *x\n---\nbody",
+        '---\ntitle: "\\UFFFFFFFF"\n---\nbody',
+        "---\ntitle: a\nbody",  # never closed
+        "---\njust a sentence\n---\nbody",
+        "---\n---\nbody",
+        "---\n" + "[" * 15_000 + "\n---\nbody",
+        "---\ntitle: a\nnotes: " + "x" * 30_000 + "\n---\nbody",
+        "\n---\ntitle: a\n---\nbody",  # not at the very top
+        "----\ntitle: a\n----\nbody",
+    ],
+)
+def test_anything_else_between_lines_is_ordinary_text(text):
+    parsed = parse("doc.md", text.encode())
+    assert (parsed.title, parsed.text) == ("doc", text)
+
+
+def test_plain_text_has_no_front_matter():
+    text = "---\ntitle: a\n---\nbody"
+    parsed = parse("doc.txt", text.encode())
+    assert (parsed.title, parsed.text) == ("doc", text)
+
+
+def test_text_and_title_are_stored_with_composed_accents():
+    parsed = parse("a.md", "# Wartos\u0301c\u0301\n\nz\u0307o\u0301\u0142w".encode())
+    assert parsed.title == "Wartość"
+    assert parsed.text == "# Wartość\n\nżółw"
+
+
+def test_lines_stay_whole_when_splitting_by_line():
+    rows = [f"Item number {i} | {i * 10} | 2026-01-31" for i in range(200)]
+    chunks = chunk("\n".join(rows), by_line=True)
+    assert len(chunks) > 1 and all(len(c) <= 1200 for c in chunks)
+    assert [line for c in chunks for line in c.split("\n")] == rows
+
+
+def test_a_line_over_the_limit_is_split_at_a_space():
+    row = " | ".join(["cell"] * 30)
+    chunks = chunk(f"first\n{row}\nlast", 50, by_line=True)
+    assert chunks[0] == "first" and all(len(c) <= 50 for c in chunks)
+    assert " ".join(" ".join(chunks).split()) == f"first {row} last"
+
+
+@given(st.text(alphabet="ab \n", max_size=500), st.integers(min_value=1, max_value=50))
+def test_splitting_by_line_loses_nothing(text, limit):
+    chunks = chunk(text, limit, by_line=True)
+    assert all(c.strip() and len(c) <= limit for c in chunks)
+    assert "".join("".join(chunks).split()) == "".join(text.split())

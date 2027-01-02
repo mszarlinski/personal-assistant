@@ -109,6 +109,20 @@ def test_changed_file_stays_searchable_until_reingested(conn, synced):
     assert get(conn, path)["title"] == "A2" and texts(conn, path) == ["# A2\n\nnew text"]
 
 
+def test_new_parser_version_reads_every_file_once(conn, synced, monkeypatch):
+    path = synced / "a.md"
+    apply_private(conn, rules(str(synced / "sub" / "b.md")))
+    conn.commit()
+    clear_jobs(conn)
+    monkeypatch.setattr("kb.ingest.scan.PARSER_VERSION", 999)
+    assert scan(conn, "docs") == ScanResult("ok", 0, 1, 0)
+    assert jobs(conn, "ingest") == [document_id("docs", str(path))]
+    assert get(conn, path)["state"] == "indexed" and texts(conn, path) == ["# A\n\nalpha"]
+    ingest_all(conn)
+    assert scan(conn, "docs") == ScanResult("ok", 0, 0, 0)
+    assert jobs(conn, "ingest") == []
+
+
 def test_changed_access_is_projected_without_reading_the_file(conn, synced):
     path = synced / "a.md"
     execute(conn, "update documents set access = '{group:old}' where source_id = %s", str(path))
