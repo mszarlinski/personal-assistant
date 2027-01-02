@@ -54,19 +54,19 @@ INDEX_BODY = {
                 # `2 180,00` can also be a quantity and a price, so what was written stays as well.
                 "thousands": {
                     "type": "pattern_replace",
-                    "pattern": "(?<!\\d)(?<!\\d[.,])(\\d{1,3})([ ,\\u00a0\\u2009\\u202f])(\\d{3})"
+                    "pattern": "(?<!\\d[.,]?)(\\d{1,3})([ ,\\u00a0\\u2009\\u202f])(\\d{3})"
                     "(?:\\2(\\d{3}))?[.,](\\d{2})(?![.,]?\\d)",
                     "replacement": "$1$3$4.$5 $0",
                 },
                 "decimal_comma": {
                     "type": "pattern_replace",
-                    "pattern": "(?<!\\d)(?<!\\d[.,])(\\d+),(\\d{2})(?![.,]?\\d)",
+                    "pattern": "(?<!\\d[.,]?)(\\d+),(\\d{2})(?![.,]?\\d)",
                     "replacement": "$1.$2",
                 },
                 # A space between an amount and letters, as in `298.08zł`. Signs need none.
                 "currency": {
                     "type": "pattern_replace",
-                    "pattern": "(?<=(?<!\\d)(?<!\\d[.,])\\d{1,12}\\.\\d{2})(?=\\p{L})"
+                    "pattern": "(?<=(?<!\\d[.,]?)\\d{1,12}\\.\\d{2})(?=\\p{L})"
                     "|(?<=\\p{L})(?=\\d{1,12}\\.\\d{2}(?![.,]?\\d))",
                     "replacement": " ",
                 },
