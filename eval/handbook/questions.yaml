@@ -174,7 +174,7 @@
     - downloaded/people-group/contracts-probation-periods.md
   forbidden: []
   kind: paraphrase
-  split: tune
+  split: check
 
 - id: clicked-bad-link
   language: en
@@ -207,7 +207,7 @@
     - downloaded/people-group/visas.md
   forbidden: []
   kind: paraphrase
-  split: check
+  split: tune
 
 - id: pay-rise-pot
   language: en
@@ -456,7 +456,7 @@
   forbidden:
     - polish/zarzad/przejecie-zatrzaskowa.md
   kind: exact
-  split: tune
+  split: check
   note: "private: nobody may find it"
 
 - id: zwrot-guzikow
@@ -489,7 +489,7 @@
     - polish/finanse/windykacja.md
   forbidden: []
   kind: exact
-  split: check
+  split: tune
 
 - id: obiegowka
   language: pl
@@ -794,7 +794,7 @@
 - id: zalegly-urlop
   language: pl
   user: celina
-  question: do kiedy w Pstryku trzeba wybrać zaległy urlop
+  question: do kiedy w Pstryku wykorzystać zaległy urlop
   relevant:
     - polish/urlopy-2026.md
   forbidden: []
@@ -816,7 +816,7 @@
 - id: oryginaly-paragonow
   language: pl
   user: ana
-  question: czy księgowość Pstryka chce oryginały paragonów z delegacji
+  question: czy w Pstryku muszę oddawać papierowe paragony po delegacji
   relevant:
     - polish/podroze-sluzbowe-2026.md
   forbidden: []
