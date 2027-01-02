@@ -1,0 +1,20 @@
+# Invented users and groups for the evaluation. Files outside these folders are seen by nobody.
+users:
+  ana:    {email: ana@example.com,    groups: [everyone, finance]}
+  bruno:  {email: bruno@example.com,  groups: [everyone]}
+  celina: {email: celina@example.com, groups: [everyone, people]}
+connections:
+  files:
+    - name: handbook
+      root: .
+      access:
+        downloaded: [everyone]
+        downloaded/finance/accounting: [finance]
+        downloaded/finance/accounts-payable: [finance]
+        downloaded/finance/financial-planning-and-analysis: [finance]
+        downloaded/people-group/offboarding: [people]
+        downloaded/total-rewards/compensation: [people]
+        polish: [everyone]
+        polish/finanse: [finance]
+        polish/kadry: [people]
+        polish/zarzad: [everyone]   # the private rules still hide it
