@@ -410,6 +410,7 @@ def test_snippet_edges():
     assert _snippet(text, "omega") == text[-SNIPPET:]
     assert _snippet(text, "absent") == text[:SNIPPET]
     assert _snippet(text, "absent omega alpha") == text[-SNIPPET:]
+    assert _snippet(text, "alph") == text[:SNIPPET]
     assert _snippet("short", "short") == "short"
     # Part of a longer word is not a match, as in the index.
     text = "budgets " + "word " * 100 + "budget"
