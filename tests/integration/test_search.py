@@ -410,11 +410,40 @@ def test_snippet_edges():
     assert _snippet(text, "omega") == text[-SNIPPET:]
     assert _snippet(text, "absent") == text[:SNIPPET]
     assert _snippet(text, "absent omega alpha") == text[-SNIPPET:]
-    assert _snippet(text, "alph") == text[:SNIPPET]
     assert _snippet("short", "short") == "short"
     # Part of a longer word is not a match, as in the index.
     text = "budgets " + "word " * 100 + "budget"
     assert _snippet(text, "budget") == text[-SNIPPET:]
+
+
+@pytest.mark.parametrize(
+    "query, text, found",
+    [
+        ("faktura", "dwie faktury", "faktury"),
+        ("umową", "nowa umowa", "umowa"),
+        ("pracownika", "nasi pracownicy", "pracownicy"),
+        ("zażółcone", "ma ZAŻÓŁCENIE", "ZAŻÓŁCENIE"),
+        ("policies", "the policy", "policy"),
+        ("absent invoice", "two invoices", "invoices"),
+        # The exact word is better, wherever it is, and even if it comes later in the query.
+        ("faktura", "faktury, potem faktura", "faktura"),
+        ("faktura umowa", "faktury, potem umowa", "umowa"),
+    ],
+)
+def test_snippet_surrounds_another_form_of_a_query_word(query, text, found):
+    snippet = _snippet("filler " * 100 + text + " padding" * 50, query)
+    assert snippet.rindex(found) == SNIPPET // 2
+
+
+def test_snippet_prefers_the_exact_word_at_the_very_start():
+    text = "Faktura " + "word " * 100 + "faktury"
+    assert _snippet(text, "faktura") == text[:SNIPPET]
+
+
+def test_snippet_does_not_guess_from_a_few_letters():
+    text = "start " + "word " * 100 + "into together"
+    for query in ("in", "tog", "toga", "togetherness"):
+        assert _snippet(text, query) == text[:SNIPPET]
 
 
 @pytest.mark.parametrize(

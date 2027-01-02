@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from itertools import chain
 
 import psycopg
 from opensearchpy import OpenSearch
@@ -175,12 +176,16 @@ def _confirm(conn: psycopg.Connection, user_id: str, candidates: dict[str, int])
 
 
 def _snippet(text: str, query: str) -> str:
-    """The part of the text around the first query word that occurs in it, or its start."""
+    """The part of the text around the first query word that occurs in it, or else around the first
+    that begins like a word in it, which is probably another form. Without either, its start."""
     positions: dict[str, int] = {}
     for match in _WORD.finditer(text):
         positions.setdefault(_fold(match[0]), match.start())
-    words = (_fold(word) for word in _WORD.findall(query))
-    found = next((positions[w] for w in words if w in positions), 0)
+    words = [_fold(word) for word in _WORD.findall(query)]
+    exact = (positions[w] for w in words if w in positions)
+    beginnings = [w[: max(4, len(w) - 3)] for w in words if len(w) >= 4]
+    similar = (at for b in beginnings for word, at in positions.items() if word.startswith(b))
+    found = next(chain(exact, similar), 0)
     start = max(0, min(found - SNIPPET // 2, len(text) - SNIPPET))
     return text[start : start + SNIPPET]
 
